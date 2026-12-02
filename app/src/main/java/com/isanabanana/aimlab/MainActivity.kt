@@ -163,6 +163,10 @@ class MainActivity : Activity() {
         loadingRunnable = null
         val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(95, 190, 70)) }
         addAssetImage(root, "gameplay_background.png", ImageView.ScaleType.FIT_XY)
+        // Animated garden defender, constrained to the garden paths.
+        root.addView(GameCharacterView(this, "lili.png"), FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
 
         val soundToggle = TextView(this).apply {
             text = "♫"
@@ -256,6 +260,151 @@ class MainActivity : Activity() {
         music?.release()
         music = null
         super.onDestroy()
+    }
+}
+
+
+/**
+ * 5 columns x 4 rows sprite sheet. Columns: idle, walk-1, walk-2,
+ * attack, hit. Rows: right, down, left, up.
+ *
+ * The normalized walkable zones are intentionally separate from the
+ * background image so their shape can be tuned without changing the art.
+ */
+private class GameCharacterView(context: android.content.Context, assetName: String) : View(context) {
+    private data class Point(val x: Float, val y: Float)
+    private enum class Motion { IDLE, WALK, ATTACK, HIT }
+    private val bitmap = context.assets.open(assetName).use {
+        android.graphics.BitmapFactory.decodeStream(it)
+    }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cellW = bitmap.width / 5
+    private val cellH = bitmap.height / 4
+    private val frameW = cellW.toFloat()
+    private val frameH = cellH.toFloat()
+    private var x = 0.50f
+    private var y = 0.73f
+    private var fromX = x
+    private var fromY = y
+    private var targetX = x
+    private var targetY = y
+    private var facing = 1 // row 1: down
+    private var motion = Motion.IDLE
+    private var walkFrame = 0
+    private var motionStarted = SystemClock.uptimeMillis()
+    private var nextDecision = motionStarted + 700
+    private var lastTick = motionStarted
+    private val random = java.util.Random()
+    private val walkable = listOf(
+        listOf(Point(.27f,.91f), Point(.73f,.91f), Point(.82f,.78f), Point(.70f,.68f),
+               Point(.64f,.56f), Point(.36f,.56f), Point(.30f,.68f), Point(.18f,.78f)),
+        listOf(Point(.18f,.79f), Point(.34f,.70f), Point(.42f,.57f), Point(.58f,.57f),
+               Point(.66f,.70f), Point(.82f,.79f), Point(.75f,.86f), Point(.25f,.86f))
+    )
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val now = SystemClock.uptimeMillis()
+        val dt = ((now - lastTick).coerceIn(0L, 50L)).toFloat()
+        lastTick = now
+        updateCharacter(now, dt)
+        val col = when (motion) {
+            Motion.IDLE -> 0
+            Motion.WALK -> if (((now - motionStarted) / 180L).toInt() % 2 == 0) 1 else 2
+            Motion.ATTACK -> 3
+            Motion.HIT -> 4
+        }
+        val src = android.graphics.Rect(col * cellW, facing * cellH,
+            (col + 1) * cellW, (facing + 1) * cellH)
+        val size = minOf(width * .23f, height * .17f).coerceAtLeast(1f)
+        val dst = android.graphics.RectF(
+            x * width - size * .5f, y * height - size * .78f,
+            x * width + size * .5f, y * height + size * .22f
+        )
+        // Ground shadow anchors the sprite to the path.
+        paint.color = Color.argb(75, 0, 0, 0)
+        canvas.drawOval(dst.left + size*.22f, dst.bottom-size*.17f,
+            dst.right-size*.22f, dst.bottom, paint)
+        paint.color = Color.WHITE
+        canvas.drawBitmap(bitmap, src, dst, paint)
+        postInvalidateOnAnimation()
+    }
+
+    private fun updateCharacter(now: Long, dt: Float) {
+        when (motion) {
+            Motion.ATTACK -> if (now - motionStarted > 520) settle(now)
+            Motion.HIT -> if (now - motionStarted > 430) settle(now)
+            Motion.IDLE -> if (now >= nextDecision) chooseAction(now)
+            Motion.WALK -> {
+                val dx = targetX - x
+                val dy = targetY - y
+                val distance = kotlin.math.sqrt(dx*dx + dy*dy)
+                if (distance < .012f) {
+                    x = targetX; y = targetY
+                    motion = Motion.IDLE
+                    motionStarted = now
+                    nextDecision = now + 350 + random.nextInt(1100)
+                } else {
+                    val step = (.00022f * dt).coerceAtMost(distance)
+                    x += dx / distance * step
+                    y += dy / distance * step
+                }
+            }
+        }
+    }
+
+    private fun chooseAction(now: Long) {
+        val roll = random.nextInt(100)
+        if (roll < 13) {
+            motion = Motion.ATTACK
+            motionStarted = now
+            return
+        }
+        if (roll < 19) {
+            motion = Motion.HIT
+            motionStarted = now
+            return
+        }
+        repeat(50) {
+            val candidateX = .18f + random.nextFloat() * .64f
+            val candidateY = .57f + random.nextFloat() * .34f
+            if (isWalkable(candidateX, candidateY)) {
+                fromX = x; fromY = y
+                targetX = candidateX; targetY = candidateY
+                facing = directionRow(targetX - x, targetY - y)
+                motion = Motion.WALK
+                motionStarted = now
+                return
+            }
+        }
+        motion = Motion.IDLE
+        nextDecision = now + 500
+    }
+
+    private fun settle(now: Long) {
+        motion = Motion.IDLE
+        motionStarted = now
+        nextDecision = now + 250 + random.nextInt(900)
+    }
+
+    private fun directionRow(dx: Float, dy: Float): Int =
+        if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) { if (dx >= 0) 0 else 2 }
+        else { if (dy >= 0) 1 else 3 }
+
+    private fun isWalkable(px: Float, py: Float): Boolean =
+        walkable.any { polygon -> pointInPolygon(px, py, polygon) }
+
+    private fun pointInPolygon(px: Float, py: Float, polygon: List<Point>): Boolean {
+        var inside = false
+        var j = polygon.size - 1
+        for (i in polygon.indices) {
+            val a = polygon[i]; val b = polygon[j]
+            if (((a.y > py) != (b.y > py)) &&
+                (px < (b.x-a.x) * (py-a.y) / ((b.y-a.y).takeIf { it != 0f } ?: .00001f) + a.x))
+                inside = !inside
+            j = i
+        }
+        return inside
     }
 }
 
