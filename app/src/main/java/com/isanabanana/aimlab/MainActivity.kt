@@ -34,8 +34,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        hideSystemBars()
-        showSplash()
+        setContentView(FrameLayout(this).apply { setBackgroundColor(Color.BLACK) })
+        runCatching { hideSystemBars() }
+        runCatching { showSplash() }.onFailure { showStartupFallback() }
     }
 
     private fun hideSystemBars() {
@@ -56,6 +57,37 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             )
         }
+    }
+
+    private fun showStartupFallback() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val title = TextView(this).apply {
+            text = "PLANT VS THE UNIVERSE"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            gravity = Gravity.CENTER
+        }
+        root.addView(title, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(root)
+        handler.postDelayed({
+            runCatching { showLoading() }.onFailure { showGameplayFallback() }
+        }, splashDurationMs)
+    }
+
+    private fun showGameplayFallback() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(45, 110, 42)) }
+        val title = TextView(this).apply {
+            text = "PLANT VS THE UNIVERSE - TAMAN SIAP DIMUAT"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            gravity = Gravity.CENTER
+        }
+        root.addView(title, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(root)
     }
 
     private fun showSplash() {
@@ -230,7 +262,7 @@ class MainActivity : Activity() {
 private class GifLogoView(context: android.content.Context, assetName: String) : View(context) {
     private val movie: Movie? = try {
         context.assets.open(assetName).use { Movie.decodeStream(it) }
-    } catch (_: IOException) { null }
+    } catch (_: Throwable) { null }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val startTime = SystemClock.uptimeMillis()
 
