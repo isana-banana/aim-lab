@@ -81,12 +81,13 @@ class MainActivity : Activity() {
         loadingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
-            progressDrawable = android.graphics.drawable.LayerDrawable(arrayOf(
+            val layers = android.graphics.drawable.LayerDrawable(arrayOf(
                 rounded(Color.argb(120, 255, 255, 255), 12),
-                rounded(Color.rgb(115, 235, 48), 12).apply {
-                    setId(1, android.R.id.progress)
-                }
+                rounded(Color.rgb(115, 235, 48), 12)
             ))
+            layers.setId(0, android.R.id.background)
+            layers.setId(1, android.R.id.progress)
+            progressDrawable = layers
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(115, 235, 48))
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(100, 255, 255, 255))
         }
@@ -163,14 +164,16 @@ class MainActivity : Activity() {
         if (music?.isPlaying == true) return
         if (music == null) {
             try {
-                val descriptor = assets.openFd("nature.mp3")
+                val audioFile = java.io.File(cacheDir, "nature.mp3")
+                assets.open("nature.mp3").use { input ->
+                    audioFile.outputStream().use { output -> input.copyTo(output) }
+                }
                 music = MediaPlayer().apply {
-                    setDataSource(descriptor.fileDescriptor, descriptor.startOffset, descriptor.length)
+                    setDataSource(audioFile.absolutePath)
                     isLooping = true
                     setVolume(0.72f, 0.72f)
                     prepare()
                 }
-                descriptor.close()
             } catch (_: IOException) {
                 music = null
             } catch (_: IllegalArgumentException) {
