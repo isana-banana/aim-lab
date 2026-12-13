@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="520" viewBox="0 0 360 520">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff1f7"/>
+      <stop offset="1" stop-color="#e6eaff"/>
+    </linearGradient>
+    <linearGradient id="board" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd7e8"/>
+      <stop offset="1" stop-color="#e9c7f4"/>
+    </linearGradient>
+  </defs>
+  <rect width="360" height="520" rx="34" fill="url(#bg)"/>
+  <circle cx="38" cy="55" r="18" fill="#ffffff" opacity=".45"/>
+  <circle cx="318" cy="438" r="28" fill="#ffffff" opacity=".4"/>
+  <path d="M180 34 C213 34 225 66 250 66 C278 66 290 91 278 117 C266 143 296 158 316 180 C338 205 320 235 291 246 C262 257 269 290 282 315 C296 344 274 369 245 366 C216 363 204 390 197 421 C190 453 160 453 151 421 C142 390 130 363 101 366 C72 369 50 344 64 315 C77 290 84 257 55 246 C26 235 8 205 30 180 C50 158 80 143 68 117 C56 91 68 66 96 66 C121 66 147 34 180 34Z" fill="url(#board)" stroke="#d59cc7" stroke-width="8"/>
+  <path d="M180 52 C207 52 219 82 245 82 C264 82 275 99 264 121 C251 146 278 164 298 184 C315 202 301 222 276 232 C246 244 251 282 266 311 C276 331 260 349 241 347 C209 343 194 372 188 407 C184 429 170 429 164 407 C158 372 143 343 111 347 C92 349 76 331 86 311 C101 282 106 244 76 232 C51 222 37 202 54 184 C74 164 101 146 88 121 C77 99 88 82 107 82 C133 82 153 52 180 52Z" fill="none" stroke="#fff7fc" stroke-width="4" opacity=".9"/>
+</svg>
