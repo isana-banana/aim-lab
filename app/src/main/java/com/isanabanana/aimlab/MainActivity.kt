@@ -1,35 +1,30 @@
 package com.isanabanana.aimlab
 
 import android.graphics.Color
+import android.widget.Toast
 import com.isanabanana.aim.Game
 import com.isanabanana.aim.GameObject
 import com.isanabanana.aim.GameScene
-import com.isanabanana.aim.TextRenderer
 
-/**
- * Clean starting point for the next AIM Lab game.
- * Put game-specific systems and scenes in this project.
- */
 class MainActivity : Game() {
     override val gameWidth = 360f
     override val gameHeight = 640f
-    override val gameBackground = Color.rgb(18, 24, 38)
+    override val gameBackground = Color.rgb(247, 241, 250)
 
-    override fun createScene(): GameScene = NewGameScene()
+    override fun createScene(): GameScene = PopLogicScene(this)
 }
 
-private class NewGameScene : GameScene() {
+private class PopLogicScene(
+    private val host: MainActivity
+) : GameScene() {
     override fun onStart() {
-        add(GameObject("NewGameTitle").apply {
-            transform.x = 180f
-            transform.y = 280f
-            addComponent(TextRenderer("GAME BARU", 28f, Color.WHITE))
-        })
-
-        add(GameObject("NewGameSubtitle").apply {
-            transform.x = 180f
-            transform.y = 326f
-            addComponent(TextRenderer("AIM Lab siap untuk proyek baru", 13f, Color.LTGRAY))
+        val level = PopLevelLoader.load(host, "levels/level_001/level.json")
+        add(GameObject("PopLogicBoard").apply {
+            addComponent(PopLogicBoardComponent(host, level) {
+                host.runOnUiThread {
+                    Toast.makeText(host, "Level selesai!", Toast.LENGTH_SHORT).show()
+                }
+            })
         })
     }
 }
