@@ -18,7 +18,8 @@ private class PopLogicScene(
     private val host: MainActivity
 ) : GameScene() {
     override fun onStart() {
-        val level = PopLevelLoader.load(host, "levels/level_001/level.json")
+        val firstLevel = PopLevelLoader.catalog(host).first()
+        val level = PopLevelLoader.load(host, "levels/${firstLevel.id}/level.json")
         add(GameObject("PopLogicBoard").apply {
             addComponent(PopLogicBoardComponent(host, level) {
                 host.runOnUiThread {
