@@ -34,7 +34,18 @@ internal data class PopLevel(
     val goal: String
 )
 
+internal data class LevelCatalogEntry(val id: String, val title: String)
+
 internal object PopLevelLoader {
+    fun catalog(context: Context): List<LevelCatalogEntry> {
+        val json = context.assets.open("levels/catalog.json").bufferedReader().use { it.readText() }
+        val entries = JSONObject(json).getJSONArray("levels")
+        return (0 until entries.length()).map { index ->
+            val item = entries.getJSONObject(index)
+            LevelCatalogEntry(item.getString("id"), item.optString("title", item.getString("id")))
+        }
+    }
+
     fun load(context: Context, assetPath: String): PopLevel {
         val json = context.assets.open(assetPath).bufferedReader().use { it.readText() }
         val root = JSONObject(json)
