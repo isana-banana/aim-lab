@@ -160,7 +160,7 @@ internal class PopLogicBoardComponent(
     override fun draw(canvas: Canvas) {
         val save = canvas.save()
         canvas.translate(board.left, board.top)
-        svg?.renderToCanvas(canvas, 0f, 0f, board.width(), board.height())
+        svg?.renderToCanvas(canvas, RectF(0f, 0f, board.width(), board.height()))
         canvas.restoreToCount(save)
 
         drawHeader(canvas)
