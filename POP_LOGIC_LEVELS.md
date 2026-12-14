@@ -15,14 +15,14 @@ app/src/main/assets/levels/
 
 The SVG is the visual board/base: silhouette, decorative details, colors, grooves, and board texture. Bubble circles are not drawn into the SVG; the runtime renders them from JSON so their state, glow, hit testing, and animation remain interactive.
 
-Use a `viewBox` and keep it scalable. The current prototype displays the SVG inside a fixed virtual board rectangle and overlays normalized bubble coordinates.
+Use a `viewBox` and keep it scalable. The renderer fits the full SVG into the available viewport and centers it on the screen. Bubble coordinates use a center origin: x=0, y=0 is the board center; values range from -0.5 to 0.5 relative to board width and height.
 
 ## JSON responsibilities
 
 Each level defines:
 - `id`, `name`, and `background`
 - `board.layout.type`: `manual`, `grid`, or `mask`
-- bubble IDs, normalized `x` / `y` positions, and types
+- bubble IDs, centered normalized `x` / `y` offsets relative to the board center (range -0.5 to 0.5), and types
 - optional explicit `neighbors` IDs
 - win condition and optional move limit
 
@@ -34,9 +34,9 @@ Bubble types:
 
 ## Layout modes
 
-- `manual`: each bubble has explicit normalized coordinates in the top-level `bubbles` array.
+- `manual`: each bubble has explicit center-relative normalized coordinates in the top-level `bubbles` array.
 - `grid`: the layout object defines `rows`, `columns`, `startX`, `startY`, `gapX`, `gapY`, and optional `types`.
-- `mask`: the layout object contains a `points` array with normalized positions authored to follow the SVG silhouette. This first version uses authored points; automatic SVG path sampling can be added later without changing level format version.
+- `mask`: the layout object contains a `points` array with center-relative normalized positions authored to follow the SVG silhouette. This first version uses authored points; automatic SVG path sampling can be added later without changing level format version.
 
 For custom neighbor graphs, each bubble may contain `neighbors: ["other-id"]`. If omitted, the prototype infers orthogonal neighbors by proximity.
 
