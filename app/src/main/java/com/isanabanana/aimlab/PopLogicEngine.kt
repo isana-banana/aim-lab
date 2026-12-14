@@ -287,6 +287,7 @@ internal class PopLogicBoardComponent(
 
         if (frozen) {
             drawFrozenBubble(canvas, x, y, r)
+            if (marked) drawChainMarker(canvas, x, y, r)
         } else if (marked && !pressed) {
             drawRaisedDome(canvas, x, y, r)
             drawChainMarker(canvas, x, y, r)
@@ -429,6 +430,7 @@ internal class PopLogicBoardComponent(
             dx * dx + dy * dy <= radius * radius
         } ?: return false
         if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) return true
+        val wasChainMarked = bubble.id in chainMarked
         moves++
         when (bubble.type) {
             BubbleType.NORMAL -> {
@@ -447,11 +449,11 @@ internal class PopLogicBoardComponent(
                 }.forEach { chainMarked.add(it.id) }
             }
             BubbleType.CHAIN -> {
-                // Pressing a CHAIN bubble first marks its neighbors, then starts
-                // a visible, rapid one-by-one wave through those marked bubbles.
+                // First press: pop only this bubble and mark its neighbors.
+                // A chain-marked CHAIN bubble can relay an already-started wave.
                 popBubble(bubble)
                 markAround(bubble, includeDiagonals = true, includeCardinals = true)
-                queueChainWave(bubble)
+                if (wasChainMarked) queueChainWave(bubble)
             }
             BubbleType.OBSTACLE -> Unit
         }
@@ -517,8 +519,8 @@ internal class PopLogicBoardComponent(
     }
 
     private fun queueChainWave(start: BubbleDefinition) {
-        // Build breadth-first order once, then reveal it over successive frames.
-        // Frozen shells are blockers and are never added to the pop queue.
+        // Marked targets are affected one at a time. Frozen stones are included:
+        // each reaction damages one layer, but the stone still blocks propagation.
         val frontier = java.util.ArrayDeque<BubbleDefinition>()
         val visited = mutableSetOf(start.id)
         frontier.addLast(start)
@@ -529,7 +531,11 @@ internal class PopLogicBoardComponent(
                     return@forEach
                 }
                 visited.add(target.id)
-                if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) return@forEach
+                if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) {
+                    damageFrozen(target)
+                    chainMarked.remove(target.id)
+                    return@forEach
+                }
                 pendingPops.addLast(target.id)
                 frontier.addLast(target)
             }
