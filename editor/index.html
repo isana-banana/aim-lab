@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pop It Logic — Level Editor</title>
+<style>
+:root{color-scheme:light;--ink:#20283a;--muted:#748096;--line:#dce3ed;--panel:#fff;--bg:#f3f6fb;--accent:#6652d9;--accent2:#e9e5ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{height:58px;padding:0 18px;background:#20283a;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header strong{font-size:16px;letter-spacing:.2px}header small{color:#c6cde0}
+button,input,select,textarea{font:inherit}button{border:1px solid var(--line);background:#fff;color:var(--ink);padding:9px 12px;border-radius:9px;cursor:pointer}button:hover{border-color:#9b91e8}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}button.danger{color:#b52e48}button:disabled{opacity:.45;cursor:not-allowed}
+main{max-width:1500px;margin:auto;padding:16px;display:grid;grid-template-columns:230px minmax(350px,1fr) 290px;gap:14px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:13px;min-width:0}
+h2{font-size:14px;margin:0 0 11px}h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 8px}
+.field{display:grid;gap:5px;margin:9px 0}.field label{font-size:12px;color:var(--muted)}input[type=text],input[type=number],input[type=url],select,textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px;background:#fff;color:var(--ink);min-width:0}
+textarea{resize:vertical;min-height:110px;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.actions{display:flex;flex-wrap:wrap;gap:7px}.level-list{display:grid;gap:6px;margin-top:10px}.level-item{text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px}.level-item.active{background:var(--accent2);border-color:#a69bef}.level-item small{color:var(--muted)}
+.center{display:grid;gap:12px}.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.board-wrap{background:#e8edf5;border:1px solid var(--line);border-radius:13px;padding:12px;display:grid;place-items:center;min-height:360px}
+#board{position:relative;width:min(100%, min(72vh,720px));aspect-ratio:1/1;background:#dce8f7;border-radius:16px;overflow:hidden;touch-action:none;box-shadow:0 8px 26px #28344b18}
+#boardImage{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.bubble{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #7caed8;background:radial-gradient(circle at 34% 25%,#fff 0,#d5e9fa 48%,#a9cdeb 100%);box-shadow:0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9;cursor:grab;display:grid;place-items:center;touch-action:none;user-select:none}
+.bubble:active{cursor:grabbing}.bubble.neighbor{box-shadow:0 0 0 3px #3591ff55,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.chain{box-shadow:0 0 0 3px #9b55e855,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.obstacle{background:linear-gradient(145deg,#b9bdc8,#555d70);border-color:#454c5e}
+.bubble.selected{outline:2px solid var(--accent);outline-offset:4px}.bubble span{font-size:10px;font-weight:700;color:#35445b;pointer-events:none}
+.status{font-size:12px;color:var(--muted);min-height:18px}.hint{font-size:12px;color:var(--muted);margin-top:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hidden{display:none!important}
+#jsonEditor{min-height:210px}#svgEditor{min-height:170px}#scriptEditor{min-height:150px}
+footer{max-width:1500px;margin:0 auto;padding:0 16px 18px;color:var(--muted);font-size:12px}
+@media(max-width:1050px){main{grid-template-columns:190px minmax(300px,1fr)}.right{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.right>.panel{min-width:0}}
+@media(max-width:680px){main{display:flex;flex-direction:column;padding:10px}.panel,.center{width:100%}.left{order:0}.center{order:1}.right{order:2;display:flex;flex-direction:column;width:100%}#board{width:min(100%,82vw)}header{padding:0 12px}header small{display:none}}
+</style>
+</head>
+<body>
+<header><strong>POP IT LOGIC <small> / LEVEL EDITOR</small></strong><span id="connectionLabel">Belum terhubung</span></header>
+<main>
+<section class="panel left">
+<h2>Daftar Level</h2>
+<div class="actions"><button class="primary" id="newLevel">+ Level baru</button><button id="refresh">Muat ulang</button></div>
+<div class="level-list" id="levelList"><div class="status">Hubungkan API untuk memuat level.</div></div>
+<div class="hint">Pilih level untuk memuat SVG, gelembung, dan script-nya.</div>
+</section>
+
+<section class="center">
+<div class="panel">
+<div class="toolbar"><div><strong id="levelHeading">Level belum dipilih</strong><div class="status" id="saveStatus">Perubahan belum disimpan</div></div>
+<div class="actions"><button id="importJson">Import JSON</button><button id="exportJson">Export JSON</button><button class="primary" id="save">Simpan ke D1</button></div></div>
+<div class="field"><label>Nama level</label><input id="levelTitle" type="text" placeholder="Nama level"></div>
+<div class="toolbar"><div class="actions"><button id="addBubble">+ Tambah gelembung</button><button id="deleteBubble" class="danger" disabled>Hapus pilihan</button></div><div class="actions"><button id="loadSvg">Muat SVG</button><button id="toggleSvg">Edit SVG</button></div></div>
+<div class="board-wrap"><div id="board"><img id="boardImage" alt=""><div id="bubbleLayer"></div></div></div>
+<div class="hint">Ketuk gelembung untuk memilih. Tarik untuk memindahkan posisi. Ubah ukuran melalui panel properti. Koordinat disimpan relatif terhadap pusat papan.</div>
+</div>
+<div class="panel hidden" id="svgPanel"><h2>Sumber SVG papan</h2><textarea id="svgEditor" spellcheck="false"></textarea><div class="actions"><button id="applySvg" class="primary">Terapkan SVG</button><button id="clearSvg">Kosongkan</button></div></div>
+<div class="panel hidden" id="jsonPanel"><h2>JSON level</h2><textarea id="jsonEditor" spellcheck="false"></textarea><div class="actions"><button id="applyJson" class="primary">Terapkan JSON</button></div></div>
+</section>
+
+<aside class="right">
+<section class="panel">
+<h2>Properti gelembung</h2>
+<div class="status" id="selectionInfo">Belum ada gelembung dipilih.</div>
+<div class="field"><label>ID</label><input id="bubbleId" type="text" disabled></div>
+<div class="field"><label>Jenis</label><select id="bubbleType"><option value="normal">Normal</option><option value="neighbor">Neighbor (glow biru)</option><option value="chain">Chain (glow ungu)</option><option value="obstacle">Batu / obstacle</option></select></div>
+<div class="field"><label>Ukuran gelembung</label><input id="bubbleRadius" type="range" min="0.018" max="0.12" step="0.002" value="0.055"><div class="status" id="radiusValue">Radius 5.5% papan</div></div>
+<div class="two"><div class="field"><label>Posisi X</label><input id="bubbleX" type="number" min="-0.5" max="0.5" step="0.01"></div><div class="field"><label>Posisi Y</label><input id="bubbleY" type="number" min="-0.5" max="0.5" step="0.01"></div></div>
+<div class="field"><label>Lapisan batu (0–2)</label><input id="frozenLevel" type="number" min="0" max="2" step="1" value="0"></div>
+<div class="hint">Ukuran adalah radius relatif terhadap lebar papan, sehingga bentuk tetap proporsional di layar berbeda.</div>
+</section>
+<section class="panel">
+<h2>Cloudflare D1 API</h2>
+<div class="field"><label>Alamat Worker API</label><input id="apiUrl" type="url" placeholder="https://pop-it-logic-api.example.workers.dev"></div>
+<div class="field"><label>Token editor</label><input id="apiToken" type="text" placeholder="EDITOR_API_TOKEN" autocomplete="off"></div>
+<div class="actions"><button id="connect" class="primary">Hubungkan</button></div>
+<div class="hint">Token hanya disimpan di sesi browser. Endpoint baca level bersifat publik; tambah, ubah, dan hapus level memerlukan token.</div>
+</section>
+<section class="panel">
+<h2>Script level</h2>
+<textarea id="scriptEditor" spellcheck="false" placeholder="// Catatan atau script level untuk tahap berikutnya"></textarea>
+<div class="hint">Script disimpan sebagai teks di D1. Eksekusi script belum diaktifkan pada game.</div>
+</section>
+</aside>
+</main>
+<footer>Level Editor menyimpan level JSON, SVG, dan teks script langsung di Cloudflare D1. Tidak menggunakan R2.</footer>
+<input class="hidden" id="svgFile" type="file" accept=".svg,image/svg+xml">
+<input class="hidden" id="jsonFile" type="file" accept=".json,application/json">
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DEFAULT_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360"><defs><linearGradient id="board" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eaf5ff"/><stop offset="1" stop-color="#cde3f5"/></linearGradient></defs><rect x="5" y="5" width="350" height="350" rx="34" fill="url(#board)" stroke="#91bbdd" stroke-width="5"/></svg>';
+const state = { api:"", token:"", level:null, svg:DEFAULT_SVG, selected:null, dirty:false, blobUrl:null };
+function blankLevel(id="level_new", title="Level Baru") {
+  return { schemaVersion:1,id,name:title,background:"",board:{coordinateSystem:"centered_normalized",layout:{type:"manual"},style:{bubbleColor:"#D5E9FA",bubbleEdgeColor:"#7CAED8",bubbleHighlightColor:"#F8FCFF",bubblePressedColor:"#A9CDEB"}},bubbles:[],goal:{type:"all_popped"},limits:{maxMoves:100} };
+}
+function setDirty(value=true){state.dirty=value;$("saveStatus").textContent=value?"Ada perubahan belum disimpan":"Tersimpan";$("levelHeading").textContent=state.level?state.level.id:"Level belum dipilih";}
+function currentPayload(){const l=state.level;l.name=$("levelTitle").value.trim()||l.id;return {id:l.id,title:l.name,level:l,svg:state.svg,script:$("scriptEditor").value};}
+function validSvg(svg){return /<svg[\s>]/i.test(svg)&&/<\/svg>/i.test(svg);}
+function renderBoard(){
+  if(state.blobUrl)URL.revokeObjectURL(state.blobUrl);
+  state.blobUrl=URL.createObjectURL(new Blob([state.svg],{type:"image/svg+xml"}));
+  $("boardImage").src=state.blobUrl;
+  const layer=$("bubbleLayer");layer.innerHTML="";
+  (state.level?.bubbles||[]).forEach(b=>{
+    const el=document.createElement("div");el.className="bubble "+(b.type||"normal")+(state.selected===b.id?" selected":"");
+    const diameter=(Number(b.radius)||.055)*200;
+    el.style.left=((Number(b.x)+.5)*100)+"%";el.style.top=((Number(b.y)+.5)*100)+"%";
+    el.style.width=diameter+"%";el.style.aspectRatio="1";
+    const label=document.createElement("span");label.textContent=b.type==="normal"?"":b.type==="neighbor"?"N":b.type==="chain"?"C":"◆";el.append(label);
+    el.addEventListener("pointerdown",ev=>startDrag(ev,b,el));el.addEventListener("click",ev=>{ev.stopPropagation();selectBubble(b.id);});
+    layer.append(el);
+  });
+}
+function selectBubble(id){
+  state.selected=id;const b=state.level?.bubbles.find(x=>x.id===id);
+  $("deleteBubble").disabled=!b;
+  if(!b){$("selectionInfo").textContent="Belum ada gelembung dipilih.";renderBoard();return;}
+  $("selectionInfo").textContent="Dipilih: "+b.id;$("bubbleId").value=b.id;$("bubbleType").value=b.type||"normal";
+  $("bubbleRadius").value=b.radius||.055;$("radiusValue").textContent="Radius "+((b.radius||.055)*100).toFixed(1)+"% papan";
+  $("bubbleX").value=Number(b.x).toFixed(3);$("bubbleY").value=Number(b.y).toFixed(3);$("frozenLevel").value=b.frozenLevel||0;renderBoard();
+}
+function startDrag(ev,b,el){
+  ev.preventDefault();ev.stopPropagation();selectBubble(b.id);el.setPointerCapture(ev.pointerId);
+  const rect=$("board").getBoundingClientRect();
+  const move=e=>{const x=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));const y=Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height));b.x=Number((x-.5).toFixed(4));b.y=Number((y-.5).toFixed(4));$("bubbleX").value=b.x;$("bubbleY").value=b.y;el.style.left=(x*100)+"%";el.style.top=(y*100)+"%";setDirty();};
+  const end=()=>{el.removeEventListener("pointermove",move);el.removeEventListener("pointerup",end);el.removeEventListener("pointercancel",end);};
+  el.addEventListener("pointermove",move);el.addEventListener("pointerup",end);el.addEventListener("pointercancel",end);
+}
+function updateSelected(field,value){const b=state.level?.bubbles.find(x=>x.id===state.selected);if(!b)return;b[field]=value;setDirty();renderBoard();selectBubble(b.id);}
+function newLevel(){
+  const raw=prompt("ID level baru (contoh level_003)","level_"+String(Date.now()).slice(-6));if(!raw)return;
+  const id=raw.trim().replace(/[^a-zA-Z0-9_-]/g,"_");state.level=blankLevel(id,id);state.svg=DEFAULT_SVG;state.selected=null;
+  $("levelTitle").value=id;$("scriptEditor").value="";$("svgEditor").value=state.svg;setDirty();selectBubble(null);renderBoard();
+}
+async function api(path,options={}){
+  if(!state.api)throw new Error("Alamat API belum diisi.");
+  const headers={"content-type":"application/json",...(options.headers||{})};if(state.token)headers.authorization="Bearer "+state.token;
+  const res=await fetch(state.api.replace(/\/+$/,"")+path,{...options,headers});
+  const data=await res.json().catch(()=>({error:"Respons API bukan JSON"}));if(!res.ok)throw new Error(data.error||("HTTP "+res.status));return data;
+}
+async function loadList(){
+  const data=await api("/api/levels");const list=$("levelList");list.innerHTML="";
+  if(!data.levels?.length){list.innerHTML='<div class="status">Belum ada level di database.</div>';return;}
+  data.levels.forEach(item=>{const b=document.createElement("button");b.className="level-item"+(state.level?.id===item.id?" active":"");const title=document.createElement("span");title.textContent=item.title;const small=document.createElement("small");small.textContent=item.id;b.append(title,small);b.addEventListener("click",()=>loadLevel(item.id));list.append(b);});
+}
+async function loadLevel(id){
+  if(state.dirty&&!confirm("Perubahan belum disimpan. Muat level lain dan buang perubahan?"))return;
+  const data=await api("/api/levels/"+encodeURIComponent(id));state.level=data.level;state.svg=data.svg;state.selected=null;
+  $("levelTitle").value=data.title;$("scriptEditor").value=data.script||"";$("svgEditor").value=state.svg;
+  $("jsonEditor").value=JSON.stringify(state.level,null,2);setDirty(false);selectBubble(null);renderBoard();await loadList();
+}
+async function saveLevel(){
+  if(!state.level)throw new Error("Buat atau pilih level terlebih dahulu.");
+  const payload=currentPayload();const method=await isExisting(payload.id)?"PUT":"POST";
+  await api(method==="PUT"?"/api/levels/"+encodeURIComponent(payload.id):"/api/levels",{method,body:JSON.stringify(payload)});
+  setDirty(false);await loadList();$("saveStatus").textContent="Tersimpan di Cloudflare D1";
+}
+async function isExisting(id){try{await api("/api/levels/"+encodeURIComponent(id));return true;}catch(e){if(/tidak ditemukan/i.test(e.message))return false;throw e;}}
+function setStatus(text,ok=false){$("connectionLabel").textContent=text;$("connectionLabel").style.color=ok?"#a8f0c2":"#ffd1d1";}
+$("connect").onclick=async()=>{try{state.api=$("apiUrl").value.trim();state.token=$("apiToken").value.trim();if(!state.api)throw new Error("Masukkan URL Worker API.");await loadList();setStatus("Cloudflare terhubung",true);}catch(e){setStatus("Gagal terhubung");alert(e.message);}};
+$("refresh").onclick=async()=>{try{await loadList();}catch(e){alert(e.message);}};
+$("newLevel").onclick=newLevel;
+$("addBubble").onclick=()=>{if(!state.level)return alert("Buat atau pilih level dahulu.");const n=state.level.bubbles.length+1;const b={id:"bubble_"+n,x:0,y:0,type:"normal",frozenLevel:0,radius:.055};state.level.bubbles.push(b);setDirty();selectBubble(b.id);};
+$("deleteBubble").onclick=()=>{if(!state.selected)return;state.level.bubbles=state.level.bubbles.filter(b=>b.id!==state.selected);selectBubble(null);setDirty();};
+$("bubbleType").onchange=e=>updateSelected("type",e.target.value);
+$("bubbleRadius").oninput=e=>{const b=state.level?.bubbles.find(x=>x.id===state.selected);if(!b)return;b.radius=Number(e.target.value);$("radiusValue").textContent="Radius "+(b.radius*100).toFixed(1)+"% papan";setDirty();renderBoard();};
+$("bubbleX").onchange=e=>updateSelected("x",Math.max(-.5,Math.min(.5,Number(e.target.value)||0)));
+$("bubbleY").onchange=e=>updateSelected("y",Math.max(-.5,Math.min(.5,Number(e.target.value)||0)));
+$("frozenLevel").onchange=e=>updateSelected("frozenLevel",Math.max(0,Math.min(2,Number(e.target.value)||0)));
+$("levelTitle").oninput=()=>setDirty();$("scriptEditor").oninput=()=>setDirty();
+$("loadSvg").onclick=()=>$("svgFile").click();
+$("svgFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;const text=await file.text();if(!validSvg(text))return alert("File bukan SVG yang valid.");state.svg=text;$("svgEditor").value=text;renderBoard();setDirty();e.target.value="";};
+$("toggleSvg").onclick=()=>{$("svgPanel").classList.toggle("hidden");$("svgEditor").value=state.svg;};
+$("applySvg").onclick=()=>{const value=$("svgEditor").value;if(!validSvg(value))return alert("Struktur SVG belum valid.");state.svg=value;renderBoard();setDirty();};
+$("clearSvg").onclick=()=>{$("svgEditor").value="";state.svg=DEFAULT_SVG;renderBoard();setDirty();};
+$("importJson").onclick=()=>$("jsonFile").click();
+$("jsonFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data.id||!Array.isArray(data.bubbles))throw new Error("JSON harus memiliki id dan bubbles[] dalam format manual.");state.level=data;state.level.board=state.level.board||{coordinateSystem:"centered_normalized",layout:{type:"manual"},style:{}};state.level.board.layout={type:"manual"};state.svg=DEFAULT_SVG;$("levelTitle").value=data.name||data.id;$("scriptEditor").value=data.script||"";setDirty();selectBubble(null);renderBoard();}catch(err){alert(err.message);}e.target.value="";};
+$("exportJson").onclick=()=>{if(!state.level)return alert("Tidak ada level.");const blob=new Blob([JSON.stringify(state.level,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=state.level.id+".json";a.click();URL.revokeObjectURL(a.href);};
+$("applyJson").onclick=()=>{try{const data=JSON.parse($("jsonEditor").value);if(!data.id||!Array.isArray(data.bubbles))throw new Error("Format manual bubbles[] diperlukan.");state.level=data;$("levelTitle").value=data.name||data.id;setDirty();selectBubble(null);renderBoard();}catch(e){alert(e.message);}};
+$("save").onclick=async()=>{try{await saveLevel();alert("Level berhasil disimpan ke Cloudflare D1.");}catch(e){alert(e.message);}};
+$("board").addEventListener("click",e=>{if(e.target===$("boardImage")||e.target===$("bubbleLayer"))selectBubble(null);});
+$("apiUrl").value=localStorage.getItem("poplogic_api_url")||"";
+$("apiUrl").addEventListener("change",()=>localStorage.setItem("poplogic_api_url",$("apiUrl").value.trim()));
+$("apiToken").value=sessionStorage.getItem("poplogic_editor_token")||"";
+$("apiToken").addEventListener("change",()=>{state.token=$("apiToken").value.trim();sessionStorage.setItem("poplogic_editor_token",state.token);});
+state.token=$("apiToken").value.trim();setStatus("Belum terhubung");renderBoard();
+</script>
+</body>
+</html>
