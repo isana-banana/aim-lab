@@ -414,8 +414,9 @@ internal class PopLogicBoardComponent(
                     .forEach { chainMarked.add(it.id) }
             }
             BubbleType.CHAIN -> {
+                // Only a manually pressed CHAIN bubble starts a propagating wave.
                 popBubble(bubble)
-                triggerMarkedByNeighbor(bubble)
+                triggerChainWave(bubble)
             }
             BubbleType.OBSTACLE -> Unit
         }
@@ -436,7 +437,6 @@ internal class PopLogicBoardComponent(
         }
         states[bubble.id] = true
         chainMarked.remove(bubble.id)
-        triggerMarkedByNeighbor(bubble)
     }
 
     private fun damageFrozen(bubble: BubbleDefinition) {
@@ -476,14 +476,30 @@ internal class PopLogicBoardComponent(
         return abs(tx - sx) < 2f || abs(ty - sy) < 2f
     }
 
-    private fun triggerMarkedByNeighbor(popped: BubbleDefinition) {
-        // A marked target reacts only when one of its adjacent bubbles has popped.
-        surrounding(popped).filter { it.id in chainMarked && states[it.id] != true }.forEach { target ->
-            if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) damageFrozen(target)
-            else {
+    private fun triggerChainWave(start: BubbleDefinition) {
+        // A wave travels only through marked targets. Unmarked bubbles do not
+        // participate, and frozen shells stop propagation without changing type.
+        val queue = java.util.ArrayDeque<BubbleDefinition>()
+        val visited = mutableSetOf<String>()
+        queue.addLast(start)
+        visited.add(start.id)
+
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            surrounding(current).forEach { target ->
+                if (target.id in visited || target.id !in chainMarked || states[target.id] == true) {
+                    return@forEach
+                }
+                visited.add(target.id)
+
+                // Stone/crystal bubbles are hard blockers for a chain wave.
+                if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) {
+                    return@forEach
+                }
+
                 states[target.id] = true
                 chainMarked.remove(target.id)
-                if (target.type == BubbleType.CHAIN) triggerMarkedByNeighbor(target)
+                queue.addLast(target)
             }
         }
     }
