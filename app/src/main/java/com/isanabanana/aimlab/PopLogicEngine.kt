@@ -112,7 +112,8 @@ internal object PopLevelLoader {
                     x = startX + column * gapX,
                     y = startY + row * gapY,
                     type = parseType(types?.optString(index, "normal") ?: "normal"),
-                    frozenLevel = layout.optJSONArray("frozenLevels")?.optInt(index, 0)?.coerceIn(0, 2) ?: 0
+                    frozenLevel = layout.optJSONArray("frozenLevels")?.optInt(index, if ((types?.optString(index) ?: "normal") == "obstacle") 1 else 0)?.coerceIn(0, 2)
+                        ?: if ((types?.optString(index) ?: "normal") == "obstacle") 1 else 0
                 ))
             }
         }
@@ -127,7 +128,7 @@ internal object PopLevelLoader {
             x = item.getDouble("x").toFloat(),
             y = item.getDouble("y").toFloat(),
             type = parseType(item.optString("type", "normal")),
-            frozenLevel = item.optInt("frozenLevel", 0).coerceIn(0, 2),
+            frozenLevel = item.optInt("frozenLevel", if (item.optString("type") == "obstacle") 1 else 0).coerceIn(0, 2),
             neighbors = neighbors
         )
     }
