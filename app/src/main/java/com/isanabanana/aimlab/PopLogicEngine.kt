@@ -60,8 +60,8 @@ internal object PopLevelLoader {
         require(bubbles.isNotEmpty()) { "Level has no bubbles: ${root.optString("id")}" }
         require(bubbles.map { it.id }.distinct().size == bubbles.size) { "Bubble IDs must be unique." }
         val ids = bubbles.map { it.id }.toSet()
-        require(bubbles.all { it.x in 0f..1f && it.y in 0f..1f }) {
-            "Bubble coordinates must be normalized between 0 and 1."
+        require(bubbles.all { it.x in -0.5f..0.5f && it.y in -0.5f..0.5f }) {
+            "Bubble coordinates must be centered normalized offsets between -0.5 and 0.5."
         }
         require(bubbles.all { bubble -> bubble.neighbors.all { it in ids } }) {
             "A bubble references an unknown neighbor."
@@ -99,8 +99,8 @@ internal object PopLevelLoader {
         val rows = layout.getInt("rows")
         val columns = layout.getInt("columns")
         require(rows in 1..20 && columns in 1..20) { "Grid dimensions must be 1..20." }
-        val startX = layout.optDouble("startX", 0.2).toFloat()
-        val startY = layout.optDouble("startY", 0.3).toFloat()
+        val startX = layout.optDouble("startX", -0.3).toFloat()
+        val startY = layout.optDouble("startY", -0.3).toFloat()
         val gapX = layout.optDouble("gapX", 0.15).toFloat()
         val gapY = layout.optDouble("gapY", 0.12).toFloat()
         val types = layout.optJSONArray("types")
