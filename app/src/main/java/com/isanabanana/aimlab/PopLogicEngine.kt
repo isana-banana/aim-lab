@@ -5,12 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import com.caverock.androidsvg.SVG
 import com.isanabanana.aim.Component
-import com.isanabanana.aim.GameObject
 import com.isanabanana.aim.GameTouchEvent
 import org.json.JSONObject
-import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -28,11 +29,10 @@ internal data class PopLevel(
     val id: String,
     val title: String,
     val background: String,
-    val layoutType: String,
     val bubbles: List<BubbleDefinition>,
-    val maxMoves: Int,
     val goal: String,
     val bubbleColor: Int,
+    val bubblePressedColor: Int,
     val bubbleEdgeColor: Int,
     val bubbleHighlightColor: Int
 )
@@ -50,12 +50,10 @@ internal object PopLevelLoader {
     }
 
     fun load(context: Context, assetPath: String): PopLevel {
-        val json = context.assets.open(assetPath).bufferedReader().use { it.readText() }
-        val root = JSONObject(json)
+        val root = JSONObject(context.assets.open(assetPath).bufferedReader().use { it.readText() })
         val board = root.getJSONObject("board")
         val layout = board.getJSONObject("layout")
-        val layoutType = layout.optString("type", "manual")
-        val bubbles = when (layoutType) {
+        val bubbles = when (layout.optString("type", "manual")) {
             "grid" -> buildGrid(layout)
             "mask" -> readMaskPoints(layout)
             else -> readManual(root)
@@ -64,45 +62,36 @@ internal object PopLevelLoader {
         require(bubbles.map { it.id }.distinct().size == bubbles.size) { "Bubble IDs must be unique." }
         val ids = bubbles.map { it.id }.toSet()
         require(bubbles.all { it.x in -0.5f..0.5f && it.y in -0.5f..0.5f }) {
-            "Bubble coordinates must be centered normalized offsets between -0.5 and 0.5."
+            "Bubble coordinates must be centered normalized offsets (-0.5..0.5)."
         }
         require(bubbles.all { bubble -> bubble.neighbors.all { it in ids } }) {
             "A bubble references an unknown neighbor."
         }
-        val goal = root.optJSONObject("goal")?.optString("type", "all_popped") ?: "all_popped"
         val style = board.optJSONObject("style")
-        fun styleColor(key: String, fallback: String): Int = runCatching {
-            Color.parseColor(style?.optString(key, fallback) ?: fallback)
-        }.getOrDefault(Color.parseColor(fallback))
+        fun color(key: String, fallback: String): Int =
+            runCatching { Color.parseColor(style?.optString(key, fallback) ?: fallback) }
+                .getOrDefault(Color.parseColor(fallback))
         return PopLevel(
             id = root.optString("id", "level"),
             title = root.optString("name", "Pop Logic"),
             background = root.getString("background"),
-            layoutType = layoutType,
             bubbles = bubbles,
-            maxMoves = root.optJSONObject("limits")?.optInt("maxMoves", 0) ?: 0,
-            goal = goal,
-            bubbleColor = styleColor("bubbleColor", "#F3CDE3"),
-            bubbleEdgeColor = styleColor("bubbleEdgeColor", "#CA8FB9"),
-            bubbleHighlightColor = styleColor("bubbleHighlightColor", "#FFF6FC")
+            goal = root.optJSONObject("goal")?.optString("type", "all_popped") ?: "all_popped",
+            bubbleColor = color("bubbleColor", "#F3CDE3"),
+            bubblePressedColor = color("bubblePressedColor", "#DDAACB"),
+            bubbleEdgeColor = color("bubbleEdgeColor", "#C987B5"),
+            bubbleHighlightColor = color("bubbleHighlightColor", "#FFF8FD")
         )
     }
 
     private fun readManual(root: JSONObject): List<BubbleDefinition> {
         val array = root.getJSONArray("bubbles")
-        return (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
-            bubbleFromJson(item)
-        }
+        return (0 until array.length()).map { bubbleFromJson(array.getJSONObject(it)) }
     }
 
     private fun readMaskPoints(layout: JSONObject): List<BubbleDefinition> {
-        // Mask points are authored in normalized SVG viewBox coordinates.
         val array = layout.getJSONArray("points")
-        return (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
-            bubbleFromJson(item)
-        }
+        return (0 until array.length()).map { bubbleFromJson(array.getJSONObject(it)) }
     }
 
     private fun buildGrid(layout: JSONObject): List<BubbleDefinition> {
@@ -117,12 +106,11 @@ internal object PopLevelLoader {
         return buildList {
             for (row in 0 until rows) for (column in 0 until columns) {
                 val index = row * columns + column
-                val type = types?.optString(index, "normal") ?: "normal"
                 add(BubbleDefinition(
                     id = "b_${row}_${column}",
                     x = startX + column * gapX,
                     y = startY + row * gapY,
-                    type = parseType(type)
+                    type = parseType(types?.optString(index, "normal") ?: "normal")
                 ))
             }
         }
@@ -149,7 +137,7 @@ internal object PopLevelLoader {
     }
 }
 
-/** SVG board art plus code-rendered, data-driven Pop It bubbles. */
+/** Responsive, centered SVG board with code-rendered tactile Pop It bubbles. */
 internal class PopLogicBoardComponent(
     private val context: Context,
     private val level: PopLevel,
@@ -163,38 +151,46 @@ internal class PopLogicBoardComponent(
     private var svg: SVG? = null
     private val board = RectF()
     private var centerX = 180f
-    private var centerY = 330f
+    private var centerY = 380f
     private var radius = 18f
-    private val bubbleColor = level.bubbleColor
-    private val edgeColor = level.bubbleEdgeColor
-    private val highlightColor = level.bubbleHighlightColor
-    private val viewport: com.isanabanana.aim.VirtualViewport get() = viewportProvider()
+    private val viewport get() = viewportProvider()
 
     override fun onAttach() {
         svg = runCatching { SVG.getFromAsset(context.assets, level.background) }.getOrNull()
     }
 
+    /**
+     * All level positions are centered offsets. (0,0) is the board center;
+     * x/y are fractions of the fitted SVG width/height, not device pixels.
+     */
     private fun updateLayout() {
         val worldWidth = viewport.worldWidth
         val worldHeight = viewport.worldHeight
-        centerX = worldWidth / 2f
-        centerY = worldHeight * 0.52f
-        // Keep the SVG's 360:520 aspect ratio and fit the complete board inside
-        // the visible EXPAND viewport. No fixed left/right coordinates are used.
-        val width = min(worldWidth * 0.94f, (worldHeight - 150f).coerceAtLeast(220f) * 360f / 520f)
+        centerX = worldWidth * 0.5f
+
+        // Reserve a stable header area, then center the entire board in the
+        // remaining play area. Fit-inside preserves SVG aspect ratio on tall,
+        // short, and wide screens so neither side nor top/bottom gets clipped.
+        val playTop = 126f
+        val playBottom = worldHeight - 24f
+        centerY = (playTop + playBottom) * 0.5f
+        val availableWidth = (worldWidth - 32f).coerceAtLeast(180f)
+        val availableHeight = (playBottom - playTop).coerceAtLeast(180f)
+        val width = min(availableWidth, availableHeight * 360f / 520f)
         val height = width * 520f / 360f
-        board.set(centerX - width / 2f, centerY - height / 2f, centerX + width / 2f, centerY + height / 2f)
+        board.set(centerX - width * 0.5f, centerY - height * 0.5f,
+            centerX + width * 0.5f, centerY + height * 0.5f)
         radius = (width * 0.055f).coerceIn(13f, 23f)
     }
 
     override fun draw(canvas: Canvas) {
         updateLayout()
-        val save = canvas.save()
+        // The SVG destination rectangle is explicitly centered and fitted.
         svg?.renderToCanvas(canvas, board)
-        canvas.restoreToCount(save)
 
         drawHeader(canvas)
-        for (bubble in level.bubbles) drawBubble(canvas, bubble)
+        level.bubbles.forEach { drawBubble(canvas, it) }
+
         if (solved) {
             paint.shader = null
             paint.style = Paint.Style.FILL
@@ -210,30 +206,31 @@ internal class PopLogicBoardComponent(
     private fun drawHeader(canvas: Canvas) {
         paint.shader = null
         paint.style = Paint.Style.FILL
-        paint.color = Color.rgb(35, 42, 59)
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 23f
         paint.typeface = android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.BOLD)
+        paint.textAlign = Paint.Align.CENTER
+        paint.color = Color.rgb(35, 42, 59)
+        paint.textSize = 23f
         canvas.drawText("POP LOGIC", centerX, 42f, paint)
-        paint.textSize = 13f
         paint.typeface = android.graphics.Typeface.DEFAULT
+        paint.textSize = 13f
         paint.color = Color.rgb(150, 157, 181)
         canvas.drawText(level.title, centerX, 68f, paint)
 
         paint.textAlign = Paint.Align.LEFT
         paint.color = Color.rgb(52, 62, 83)
+        paint.textSize = 15f
         canvas.drawText("Moves: $moves", 18f, 104f, paint)
-        val resetLeft = viewport.worldWidth - 86f
+        val resetLeft = viewport.worldWidth - 88f
         paint.color = Color.rgb(52, 62, 83)
         canvas.drawRoundRect(resetLeft, 78f, viewport.worldWidth - 14f, 112f, 15f, 15f, paint)
         paint.color = Color.WHITE
         paint.textSize = 12f
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText("RESET", resetLeft + 36f, 99f, paint)
+        canvas.drawText("RESET", resetLeft + 37f, 99f, paint)
     }
 
     private fun bubblePosition(bubble: BubbleDefinition): Pair<Float, Float> =
-        Pair(centerX + bubble.x * board.width(), centerY + bubble.y * board.height())
+        Pair(board.centerX() + bubble.x * board.width(), board.centerY() + bubble.y * board.height())
 
     private fun drawBubble(canvas: Canvas, bubble: BubbleDefinition) {
         val (x, y) = bubblePosition(bubble)
@@ -242,56 +239,22 @@ internal class PopLogicBoardComponent(
         paint.shader = null
         paint.style = Paint.Style.FILL
 
-        // Bubble material follows the board color. Rules are communicated by
-        // glow, not by changing the bubble's body color.
+        // Glow marks special behavior. The actual silicone bubble body keeps
+        // its configured level color, independent from the SVG background.
         if (bubble.type == BubbleType.NEIGHBOR || bubble.type == BubbleType.CHAIN) {
-            val glow = if (bubble.type == BubbleType.NEIGHBOR) Color.rgb(87, 177, 255)
-                       else Color.rgb(179, 112, 255)
-            paint.color = glow
-            paint.alpha = 62
+            paint.color = if (bubble.type == BubbleType.NEIGHBOR) Color.rgb(70, 164, 255)
+                else Color.rgb(171, 104, 255)
+            paint.alpha = 58
             canvas.drawCircle(x, y, r + 8f, paint)
             paint.alpha = 255
         }
 
-        if (!pressed) {
-            // Raised dome: soft lower rim, same-color surface and upper light.
-            paint.color = edgeColor
-            canvas.drawCircle(x, y + 2f, r + 1f, paint)
-            paint.shader = android.graphics.LinearGradient(
-                x - r, y - r, x + r, y + r,
-                intArrayOf(highlightColor, bubbleColor, Color.rgb(226, 174, 207)),
-                null, android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(x, y, r - 1f, paint)
-            paint.shader = null
-            paint.color = 0x99FFFFFF.toInt()
-            canvas.drawOval(x - r * 0.48f, y - r * 0.63f, x + r * 0.10f, y - r * 0.34f, paint)
-            paint.color = 0x55FFFFFF
-            canvas.drawOval(x - r * 0.42f, y - r * 0.57f, x + r * 0.04f, y - r * 0.39f, paint)
-        } else {
-            // Pressed dome becomes a concave well: dark upper inner edge,
-            // brighter lower inner rim and a dim reflected light underneath.
-            paint.color = edgeColor
-            canvas.drawCircle(x, y + 1f, r + 1f, paint)
-            paint.shader = android.graphics.RadialGradient(
-                x, y - r * 0.20f, r * 1.15f,
-                intArrayOf(Color.rgb(194, 137, 176), bubbleColor, Color.rgb(255, 231, 246)),
-                floatArrayOf(0.08f, 0.72f, 1f), android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(x, y, r - 2f, paint)
-            paint.shader = null
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            paint.color = 0x88FFFFFF.toInt()
-            canvas.drawArc(x - r * 0.72f, y - r * 0.35f, x + r * 0.72f, y + r * 0.88f, 8f, 164f, false, paint)
-            paint.style = Paint.Style.FILL
-            paint.color = 0x33FFFFFF
-            canvas.drawOval(x - r * 0.38f, y + r * 0.43f, x + r * 0.38f, y + r * 0.64f, paint)
-        }
+        if (!pressed) drawRaisedDome(canvas, x, y, r) else drawPressedWell(canvas, x, y, r)
 
         if (bubble.type == BubbleType.OBSTACLE) {
             paint.shader = null
-            paint.color = Color.rgb(83, 91, 107)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.rgb(73, 81, 97)
             canvas.drawCircle(x, y, r, paint)
             paint.color = Color.WHITE
             paint.textAlign = Paint.Align.CENTER
@@ -300,10 +263,71 @@ internal class PopLogicBoardComponent(
         }
     }
 
+    private fun drawRaisedDome(canvas: Canvas, x: Float, y: Float, r: Float) {
+        // Soft cast shadow and raised silicone rim.
+        paint.shader = null
+        paint.color = 0x332F1830
+        canvas.drawCircle(x, y + r * 0.13f, r + 1.5f, paint)
+        paint.color = level.bubbleEdgeColor
+        canvas.drawCircle(x, y, r, paint)
+
+        paint.shader = LinearGradient(
+            x - r * 0.55f, y - r, x + r * 0.7f, y + r,
+            intArrayOf(level.bubbleHighlightColor, level.bubbleColor, level.bubblePressedColor),
+            floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(x, y - r * 0.06f, r - 2f, paint)
+        paint.shader = null
+
+        // Curved top glare, plus a thin bright crescent at the upper rim.
+        paint.color = 0xBFFFFFFF.toInt()
+        canvas.drawOval(x - r * 0.48f, y - r * 0.66f, x + r * 0.08f, y - r * 0.38f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.4f
+        paint.color = 0x99FFFFFF.toInt()
+        canvas.drawArc(x - r * 0.78f, y - r * 0.78f, x + r * 0.78f, y + r * 0.78f,
+            205f, 112f, false, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun drawPressedWell(canvas: Canvas, x: Float, y: Float, r: Float) {
+        // The bubble is now concave: dark upper inner wall and lower reflected light.
+        paint.shader = null
+        paint.color = level.bubbleEdgeColor
+        canvas.drawCircle(x, y, r, paint)
+        paint.shader = RadialGradient(
+            x, y - r * 0.34f, r * 1.32f,
+            intArrayOf(level.bubblePressedColor, level.bubbleColor, level.bubbleHighlightColor),
+            floatArrayOf(0.12f, 0.72f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(x, y, r - 2f, paint)
+        paint.shader = null
+
+        // Inner shadow near the upper lip gives the inverted curvature depth.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = r * 0.12f
+        paint.color = 0x553D203A
+        canvas.drawArc(x - r * 0.76f, y - r * 0.72f, x + r * 0.76f, y + r * 0.72f,
+            195f, 150f, false, paint)
+
+        // A dim, soft glare sits below the center, like light inside the dimple.
+        paint.style = Paint.Style.FILL
+        paint.color = 0x44FFFFFF
+        canvas.drawOval(x - r * 0.34f, y + r * 0.34f, x + r * 0.34f, y + r * 0.59f, paint)
+        paint.color = 0x22FFFFFF
+        canvas.drawOval(x - r * 0.48f, y + r * 0.42f, x + r * 0.48f, y + r * 0.68f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.2f
+        paint.color = 0x88FFFFFF.toInt()
+        canvas.drawArc(x - r * 0.74f, y - r * 0.70f, x + r * 0.74f, y + r * 0.74f,
+            18f, 145f, false, paint)
+        paint.style = Paint.Style.FILL
+    }
+
     override fun onTouch(event: GameTouchEvent): Boolean {
         updateLayout()
         if (event.action != GameTouchEvent.Action.DOWN) return true
-        val resetLeft = viewport.worldWidth - 86f
+        val resetLeft = viewport.worldWidth - 88f
         if (event.x in resetLeft..viewport.worldWidth && event.y in 78f..112f) {
             states.keys.forEach { states[it] = false }
             moves = 0
@@ -330,8 +354,7 @@ internal class PopLogicBoardComponent(
         }
         solved = when (level.goal) {
             "all_raised" -> states.values.none { it }
-            else -> level.bubbles.filter { it.type != BubbleType.OBSTACLE }
-                .all { states[it.id] == true }
+            else -> level.bubbles.filter { it.type != BubbleType.OBSTACLE }.all { states[it.id] == true }
         }
         if (solved) onSolved()
         return true
