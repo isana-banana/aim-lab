@@ -2,6 +2,9 @@ name = "pop-it-logic-api"
 main = "worker/index.js"
 compatibility_date = "2026-12-14"
 
+[migrations]
+migrations_dir = "migrations"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "pop-it-logic"
