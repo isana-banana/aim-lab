@@ -23,7 +23,9 @@ internal data class BubbleDefinition(
     val y: Float,
     val type: BubbleType,
     val frozenLevel: Int = 0,
-    val neighbors: List<String> = emptyList()
+    val neighbors: List<String> = emptyList(),
+    // Optional radius as a fraction of the fitted board width (e.g. 0.055).
+    val radius: Float = 0f
 )
 
 internal data class PopLevel(
@@ -113,7 +115,8 @@ internal object PopLevelLoader {
                     y = startY + row * gapY,
                     type = parseType(types?.optString(index, "normal") ?: "normal"),
                     frozenLevel = layout.optJSONArray("frozenLevels")?.optInt(index, if ((types?.optString(index) ?: "normal") == "obstacle") 1 else 0)?.coerceIn(0, 2)
-                        ?: if ((types?.optString(index) ?: "normal") == "obstacle") 1 else 0
+                        ?: if ((types?.optString(index) ?: "normal") == "obstacle") 1 else 0,
+                    radius = layout.optDouble("radius", 0.0).toFloat()
                 ))
             }
         }
@@ -129,7 +132,8 @@ internal object PopLevelLoader {
             y = item.getDouble("y").toFloat(),
             type = parseType(item.optString("type", "normal")),
             frozenLevel = item.optInt("frozenLevel", if (item.optString("type") == "obstacle") 1 else 0).coerceIn(0, 2),
-            neighbors = neighbors
+            neighbors = neighbors,
+            radius = item.optDouble("radius", 0.0).toFloat()
         )
     }
 
@@ -284,7 +288,7 @@ internal class PopLogicBoardComponent(
         val type = bubble.type
         val frozen = (frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0
         val marked = bubble.id in chainMarked
-        val r = radius
+        val r = bubble.radius.takeIf { it > 0f }?.let { it * board.width() } ?: radius
         paint.shader = null
         paint.style = Paint.Style.FILL
 
@@ -431,7 +435,8 @@ internal class PopLogicBoardComponent(
             val (x, y) = bubblePosition(it)
             val dx = event.x - x
             val dy = event.y - y
-            dx * dx + dy * dy <= radius * radius
+            val hitRadius = it.radius.takeIf { value -> value > 0f }?.let { value -> value * board.width() } ?: radius
+            dx * dx + dy * dy <= hitRadius * hitRadius
         } ?: return false
         if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) return true
         val wasChainMarked = bubble.id in chainMarked
