@@ -9,9 +9,10 @@
       "type": "manual"
     },
     "style": {
-      "bubbleColor": "#F3CDE3",
-      "bubbleEdgeColor": "#CA8FB9",
-      "bubbleHighlightColor": "#FFF6FC"
+      "bubbleColor": "#F5C9E2",
+      "bubbleEdgeColor": "#C987B5",
+      "bubbleHighlightColor": "#FFF8FD",
+      "bubblePressedColor": "#DDAACB"
     }
   },
   "bubbles": [
