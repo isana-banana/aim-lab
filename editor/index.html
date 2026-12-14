@@ -80,7 +80,8 @@ footer{max-width:1500px;margin:0 auto;padding:0 16px 18px;color:var(--muted);fon
 </main>
 <footer>Level Editor menyimpan level JSON, SVG, dan teks script langsung di Cloudflare D1. Tidak menggunakan R2.</footer>
 <input class="hidden" id="svgFile" type="file" accept=".svg,image/svg+xml">
-<input class="hidden" id="jsonFile" type="file" accept=".json,application/json">\n<input class="hidden" id="scriptFile" type="file" accept=".js,.txt,text/plain,application/javascript">
+<input class="hidden" id="jsonFile" type="file" accept=".json,application/json">
+<input class="hidden" id="scriptFile" type="file" accept=".js,.txt,text/plain,application/javascript">
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -169,7 +170,9 @@ $("svgFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;con
 $("toggleSvg").onclick=()=>{$("svgPanel").classList.toggle("hidden");$("svgEditor").value=state.svg;};
 $("applySvg").onclick=()=>{const value=$("svgEditor").value;if(!validSvg(value))return alert("Struktur SVG belum valid.");state.svg=value;renderBoard();setDirty();};
 $("clearSvg").onclick=()=>{$("svgEditor").value="";state.svg=DEFAULT_SVG;renderBoard();setDirty();};
-$("loadScript").onclick=()=>$("scriptFile").click();\n$("scriptFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;$("scriptEditor").value=await file.text();setDirty();e.target.value="";};\n$("importJson").onclick=()=>$("jsonFile").click();
+$("loadScript").onclick=()=>$("scriptFile").click();
+$("scriptFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;$("scriptEditor").value=await file.text();setDirty();e.target.value="";};
+$("importJson").onclick=()=>$("jsonFile").click();
 $("jsonFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data.id)throw new Error("JSON harus memiliki id level.");data.board=data.board||{coordinateSystem:"centered_normalized",layout:{type:"manual"},style:{}};const layout=data.board.layout||{};if(!Array.isArray(data.bubbles)){if(layout.type!=="grid")throw new Error("JSON harus memiliki bubbles[] atau layout grid.");const rows=Number(layout.rows),cols=Number(layout.columns),types=layout.types||[],frozen=layout.frozenLevels||[];data.bubbles=[];for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){const i=row*cols+col;data.bubbles.push({id:"b_"+row+"_"+col,x:Number(layout.startX??-.3)+col*Number(layout.gapX??.15),y:Number(layout.startY??-.3)+row*Number(layout.gapY??.12),type:types[i]||"normal",frozenLevel:Number(frozen[i]||0),radius:Number(layout.radius)||.055});}}data.bubbles=data.bubbles.map((b,i)=>({...b,id:b.id||"bubble_"+(i+1),radius:Number(b.radius)||.055,type:b.type||"normal",frozenLevel:Number(b.frozenLevel)||0}));state.level=data;state.level.board.layout={type:"manual"};state.svg=DEFAULT_SVG;$("levelTitle").value=data.name||data.id;$("scriptEditor").value=data.script||"";setDirty();selectBubble(null);renderBoard();}catch(err){alert(err.message);}e.target.value="";};
 $("exportJson").onclick=()=>{if(!state.level)return alert("Tidak ada level.");const blob=new Blob([JSON.stringify(state.level,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=state.level.id+".json";a.click();URL.revokeObjectURL(a.href);};
 $("applyJson").onclick=()=>{try{const data=JSON.parse($("jsonEditor").value);if(!data.id||!Array.isArray(data.bubbles))throw new Error("Format manual bubbles[] diperlukan.");state.level=data;$("levelTitle").value=data.name||data.id;setDirty();selectBubble(null);renderBoard();}catch(e){alert(e.message);}};
