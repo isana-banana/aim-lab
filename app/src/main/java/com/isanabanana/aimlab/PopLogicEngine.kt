@@ -168,19 +168,18 @@ internal class PopLogicBoardComponent(
         val worldHeight = viewport.worldHeight
         centerX = worldWidth * 0.5f
 
-        // Reserve a stable header area, then center the entire board in the
-        // remaining play area. Fit-inside preserves SVG aspect ratio on tall,
-        // short, and wide screens so neither side nor top/bottom gets clipped.
-        val playTop = 126f
-        val playBottom = worldHeight - 24f
+        // Square board, fully fitted into the available play area.
+        // The header occupies the top 124 logical units; keep safe margins
+        // around the board so the SVG never clips on short or narrow devices.
+        val playTop = 140f
+        val playBottom = worldHeight - 28f
         centerY = (playTop + playBottom) * 0.5f
-        val availableWidth = (worldWidth - 32f).coerceAtLeast(180f)
-        val availableHeight = (playBottom - playTop).coerceAtLeast(180f)
-        val width = min(availableWidth, availableHeight * 360f / 520f)
-        val height = width * 520f / 360f
-        board.set(centerX - width * 0.5f, centerY - height * 0.5f,
-            centerX + width * 0.5f, centerY + height * 0.5f)
-        radius = (width * 0.055f).coerceIn(13f, 23f)
+        val availableWidth = (worldWidth - 40f).coerceAtLeast(160f)
+        val availableHeight = (playBottom - playTop).coerceAtLeast(160f)
+        val size = min(availableWidth, availableHeight)
+        board.set(centerX - size * 0.5f, centerY - size * 0.5f,
+            centerX + size * 0.5f, centerY + size * 0.5f)
+        radius = (size * 0.085f).coerceIn(17f, 31f)
     }
 
     override fun draw(canvas: Canvas) {
@@ -241,12 +240,18 @@ internal class PopLogicBoardComponent(
 
         // Glow marks special behavior. The actual silicone bubble body keeps
         // its configured level color, independent from the SVG background.
-        if (bubble.type == BubbleType.NEIGHBOR || bubble.type == BubbleType.CHAIN) {
-            paint.color = if (bubble.type == BubbleType.NEIGHBOR) Color.rgb(70, 164, 255)
+        if (!pressed && (bubble.type == BubbleType.NEIGHBOR || bubble.type == BubbleType.CHAIN)) {
+            // Special-rule glow is cast onto the board just below the bubble,
+            // like a small LED shining through silicone. It switches off on pop.
+            val glowColor = if (bubble.type == BubbleType.NEIGHBOR) Color.rgb(70, 164, 255)
                 else Color.rgb(171, 104, 255)
-            paint.alpha = 58
-            canvas.drawCircle(x, y, r + 8f, paint)
-            paint.alpha = 255
+            paint.shader = RadialGradient(
+                x, y + r * 0.55f, r * 1.35f,
+                intArrayOf((glowColor and 0x00FFFFFF) or 0x66000000, (glowColor and 0x00FFFFFF) or 0x22000000, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawOval(x - r * 1.45f, y - r * 0.45f, x + r * 1.45f, y + r * 1.45f, paint)
+            paint.shader = null
         }
 
         if (!pressed) drawRaisedDome(canvas, x, y, r) else drawPressedWell(canvas, x, y, r)
