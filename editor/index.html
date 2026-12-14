@@ -18,8 +18,8 @@ textarea{resize:vertical;min-height:110px;font:12px/1.5 ui-monospace,SFMono-Regu
 .actions{display:flex;flex-wrap:wrap;gap:7px}.level-list{display:grid;gap:6px;margin-top:10px}.level-item{text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px}.level-item.active{background:var(--accent2);border-color:#a69bef}.level-item small{color:var(--muted)}
 .center{display:grid;gap:12px}.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.board-wrap{background:#e8edf5;border:1px solid var(--line);border-radius:13px;padding:12px;display:grid;place-items:center;min-height:360px}
 #board{position:relative;width:min(100%, min(72vh,720px));aspect-ratio:1/1;background:#dce8f7;border-radius:16px;overflow:hidden;touch-action:none;box-shadow:0 8px 26px #28344b18}
-#boardImage{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
-.bubble{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #7caed8;background:radial-gradient(circle at 34% 25%,#fff 0,#d5e9fa 48%,#a9cdeb 100%);box-shadow:0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9;cursor:grab;display:grid;place-items:center;touch-action:none;user-select:none}
+#bubbleLayer{position:absolute;inset:0;pointer-events:none}#boardImage{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.bubble{pointer-events:auto;position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #7caed8;background:radial-gradient(circle at 34% 25%,#fff 0,#d5e9fa 48%,#a9cdeb 100%);box-shadow:0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9;cursor:grab;display:grid;place-items:center;touch-action:none;user-select:none}
 .bubble:active{cursor:grabbing}.bubble.neighbor{box-shadow:0 0 0 3px #3591ff55,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.chain{box-shadow:0 0 0 3px #9b55e855,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.obstacle{background:linear-gradient(145deg,#b9bdc8,#555d70);border-color:#454c5e}
 .bubble.selected{outline:2px solid var(--accent);outline-offset:4px}.bubble span{font-size:10px;font-weight:700;color:#35445b;pointer-events:none}
 .status{font-size:12px;color:var(--muted);min-height:18px}.hint{font-size:12px;color:var(--muted);margin-top:8px}
@@ -73,14 +73,14 @@ footer{max-width:1500px;margin:0 auto;padding:0 16px 18px;color:var(--muted);fon
 </section>
 <section class="panel">
 <h2>Script level</h2>
-<textarea id="scriptEditor" spellcheck="false" placeholder="// Catatan atau script level untuk tahap berikutnya"></textarea>
+<div class="actions"><button id="loadScript">Muat file script</button></div><textarea id="scriptEditor" spellcheck="false" placeholder="// Catatan atau script level untuk tahap berikutnya"></textarea>
 <div class="hint">Script disimpan sebagai teks di D1. Eksekusi script belum diaktifkan pada game.</div>
 </section>
 </aside>
 </main>
 <footer>Level Editor menyimpan level JSON, SVG, dan teks script langsung di Cloudflare D1. Tidak menggunakan R2.</footer>
 <input class="hidden" id="svgFile" type="file" accept=".svg,image/svg+xml">
-<input class="hidden" id="jsonFile" type="file" accept=".json,application/json">
+<input class="hidden" id="jsonFile" type="file" accept=".json,application/json">\n<input class="hidden" id="scriptFile" type="file" accept=".js,.txt,text/plain,application/javascript">
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -98,7 +98,7 @@ function renderBoard(){
   $("boardImage").src=state.blobUrl;
   const layer=$("bubbleLayer");layer.innerHTML="";
   (state.level?.bubbles||[]).forEach(b=>{
-    const el=document.createElement("div");el.className="bubble "+(b.type||"normal")+(state.selected===b.id?" selected":"");
+    const el=document.createElement("div");el.dataset.bubbleId=b.id;el.className="bubble "+(b.type||"normal")+(state.selected===b.id?" selected":"");
     const diameter=(Number(b.radius)||.055)*200;
     el.style.left=((Number(b.x)+.5)*100)+"%";el.style.top=((Number(b.y)+.5)*100)+"%";
     el.style.width=diameter+"%";el.style.aspectRatio="1";
@@ -113,7 +113,7 @@ function selectBubble(id,redraw=true){
   if(!b){$("selectionInfo").textContent="Belum ada gelembung dipilih.";if(redraw)renderBoard();return;}
   $("selectionInfo").textContent="Dipilih: "+b.id;$("bubbleId").value=b.id;$("bubbleType").value=b.type||"normal";
   $("bubbleRadius").value=b.radius||.055;$("radiusValue").textContent="Radius "+((b.radius||.055)*100).toFixed(1)+"% papan";
-  $("bubbleX").value=Number(b.x).toFixed(3);$("bubbleY").value=Number(b.y).toFixed(3);$("frozenLevel").value=b.frozenLevel||0;if(redraw)renderBoard();else document.querySelectorAll(".bubble").forEach(el=>el.classList.toggle("selected",el===document.querySelector(".bubble")));
+  $("bubbleX").value=Number(b.x).toFixed(3);$("bubbleY").value=Number(b.y).toFixed(3);$("frozenLevel").value=b.frozenLevel||0;if(redraw)renderBoard();else document.querySelectorAll(".bubble").forEach(el=>el.classList.toggle("selected",el.dataset.bubbleId===id));
 }
 function startDrag(ev,b,el){
   ev.preventDefault();ev.stopPropagation();selectBubble(b.id,false);el.classList.add("selected");el.setPointerCapture(ev.pointerId);
@@ -169,7 +169,7 @@ $("svgFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;con
 $("toggleSvg").onclick=()=>{$("svgPanel").classList.toggle("hidden");$("svgEditor").value=state.svg;};
 $("applySvg").onclick=()=>{const value=$("svgEditor").value;if(!validSvg(value))return alert("Struktur SVG belum valid.");state.svg=value;renderBoard();setDirty();};
 $("clearSvg").onclick=()=>{$("svgEditor").value="";state.svg=DEFAULT_SVG;renderBoard();setDirty();};
-$("importJson").onclick=()=>$("jsonFile").click();
+$("loadScript").onclick=()=>$("scriptFile").click();\n$("scriptFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;$("scriptEditor").value=await file.text();setDirty();e.target.value="";};\n$("importJson").onclick=()=>$("jsonFile").click();
 $("jsonFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data.id)throw new Error("JSON harus memiliki id level.");data.board=data.board||{coordinateSystem:"centered_normalized",layout:{type:"manual"},style:{}};const layout=data.board.layout||{};if(!Array.isArray(data.bubbles)){if(layout.type!=="grid")throw new Error("JSON harus memiliki bubbles[] atau layout grid.");const rows=Number(layout.rows),cols=Number(layout.columns),types=layout.types||[],frozen=layout.frozenLevels||[];data.bubbles=[];for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){const i=row*cols+col;data.bubbles.push({id:"b_"+row+"_"+col,x:Number(layout.startX??-.3)+col*Number(layout.gapX??.15),y:Number(layout.startY??-.3)+row*Number(layout.gapY??.12),type:types[i]||"normal",frozenLevel:Number(frozen[i]||0),radius:Number(layout.radius)||.055});}}data.bubbles=data.bubbles.map((b,i)=>({...b,id:b.id||"bubble_"+(i+1),radius:Number(b.radius)||.055,type:b.type||"normal",frozenLevel:Number(b.frozenLevel)||0}));state.level=data;state.level.board.layout={type:"manual"};state.svg=DEFAULT_SVG;$("levelTitle").value=data.name||data.id;$("scriptEditor").value=data.script||"";setDirty();selectBubble(null);renderBoard();}catch(err){alert(err.message);}e.target.value="";};
 $("exportJson").onclick=()=>{if(!state.level)return alert("Tidak ada level.");const blob=new Blob([JSON.stringify(state.level,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=state.level.id+".json";a.click();URL.revokeObjectURL(a.href);};
 $("applyJson").onclick=()=>{try{const data=JSON.parse($("jsonEditor").value);if(!data.id||!Array.isArray(data.bubbles))throw new Error("Format manual bubbles[] diperlukan.");state.level=data;$("levelTitle").value=data.name||data.id;setDirty();selectBubble(null);renderBoard();}catch(e){alert(e.message);}};
