@@ -156,6 +156,9 @@ internal class PopLogicBoardComponent(
     private val chainMarked = mutableSetOf<String>()
     private var moves = 0
     private var solved = false
+    private val pendingPops = java.util.ArrayDeque<String>()
+    private var popDelayAccumulator = 0f
+    private val popDelaySeconds = 0.035f
     private var svg: SVG? = null
     private val board = RectF()
     private var centerX = 180f
@@ -165,6 +168,21 @@ internal class PopLogicBoardComponent(
 
     override fun onAttach() {
         svg = runCatching { SVG.getFromAsset(context.assets, level.background) }.getOrNull()
+    }
+
+    override fun update(deltaSeconds: Float) {
+        if (pendingPops.isEmpty()) return
+        popDelayAccumulator += deltaSeconds.coerceAtMost(0.1f)
+        while (pendingPops.isNotEmpty() && popDelayAccumulator >= popDelaySeconds) {
+            popDelayAccumulator -= popDelaySeconds
+            val id = pendingPops.removeFirst()
+            states[id] = true
+            chainMarked.remove(id)
+        }
+        if (pendingPops.isEmpty()) {
+            popDelayAccumulator = 0f
+            checkSolved()
+        }
     }
 
     /**
@@ -187,7 +205,17 @@ internal class PopLogicBoardComponent(
         val size = min(availableWidth, availableHeight)
         board.set(centerX - size * 0.5f, centerY - size * 0.5f,
             centerX + size * 0.5f, centerY + size * 0.5f)
-        radius = (size * 0.085f).coerceIn(17f, 31f)
+        val nearestSpacing = level.bubbles.flatMapIndexed { index, bubble ->
+            val (x, y) = bubblePositionForSize(bubble, size)
+            level.bubbles.drop(index + 1).mapNotNull { other ->
+                val (ox, oy) = bubblePositionForSize(other, size)
+                val dx = abs(ox - x)
+                val dy = abs(oy - y)
+                val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                distance.takeIf { it > 1f }
+            }
+        }.minOrNull() ?: size * 0.2f
+        radius = min(size * 0.085f, nearestSpacing * 0.43f).coerceAtLeast(7f)
     }
 
     override fun draw(canvas: Canvas) {
@@ -243,6 +271,9 @@ internal class PopLogicBoardComponent(
     private fun bubblePosition(bubble: BubbleDefinition): Pair<Float, Float> =
         Pair(board.centerX() + bubble.x * board.width(), board.centerY() + bubble.y * board.height())
 
+    private fun bubblePositionForSize(bubble: BubbleDefinition, size: Float): Pair<Float, Float> =
+        Pair(size * 0.5f + bubble.x * size, size * 0.5f + bubble.y * size)
+
     private fun drawBubble(canvas: Canvas, bubble: BubbleDefinition) {
         val (x, y) = bubblePosition(bubble)
         val pressed = states[bubble.id] == true
@@ -253,32 +284,31 @@ internal class PopLogicBoardComponent(
         paint.shader = null
         paint.style = Paint.Style.FILL
 
-        // Glow marks special behavior. The actual silicone bubble body keeps
-        // its configured level color, independent from the SVG background.
-        if (!frozen && !pressed && (type == BubbleType.NEIGHBOR || type == BubbleType.CHAIN)) {
-            val glowColor = if (type == BubbleType.NEIGHBOR) Color.rgb(35, 145, 255)
-                else Color.rgb(155, 70, 245)
-            paint.shader = RadialGradient(
-                x, y + r * 0.72f, r * 1.7f,
-                intArrayOf((glowColor and 0x00FFFFFF) or 0xAA000000.toInt(),
-                    (glowColor and 0x00FFFFFF) or 0x66000000.toInt(), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP
-            )
-            canvas.drawOval(x - r * 1.7f, y - r * 0.4f, x + r * 1.7f, y + r * 1.55f, paint)
-            paint.shader = null
-            paint.color = (glowColor and 0x00FFFFFF) or 0x55000000
-            canvas.drawOval(x - r * 0.7f, y + r * 0.55f, x + r * 0.7f, y + r * 1.05f, paint)
-        }
 
         if (frozen) {
             drawFrozenBubble(canvas, x, y, r)
         } else if (marked && !pressed) {
-            drawChainMarker(canvas, x, y, r)
             drawRaisedDome(canvas, x, y, r)
+            drawChainMarker(canvas, x, y, r)
         } else if (!pressed) {
             drawRaisedDome(canvas, x, y, r)
         } else {
             drawPressedWell(canvas, x, y, r)
+        }
+
+        // Special-type glow is an airy overlay above the silicone, not a halo
+        // hidden behind it. Its low alpha keeps the dome and reflections visible.
+        if (!frozen && !pressed && (type == BubbleType.NEIGHBOR || type == BubbleType.CHAIN)) {
+            val glowColor = if (type == BubbleType.NEIGHBOR) Color.rgb(35, 145, 255)
+                else Color.rgb(155, 70, 245)
+            paint.shader = RadialGradient(
+                x, y - r * 0.18f, r * 0.95f,
+                intArrayOf((glowColor and 0x00FFFFFF) or 0x44000000,
+                    (glowColor and 0x00FFFFFF) or 0x1A000000, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawOval(x - r * 0.72f, y - r * 0.76f, x + r * 0.72f, y + r * 0.34f, paint)
+            paint.shader = null
         }
     }
 
@@ -286,8 +316,8 @@ internal class PopLogicBoardComponent(
     private fun drawChainMarker(canvas: Canvas, x: Float, y: Float, r: Float) {
         paint.shader = null
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = maxOf(2f, r * 0.12f)
-        paint.color = Color.rgb(151, 75, 235)
+        paint.strokeWidth = maxOf(0.8f, r * 0.035f)
+        paint.color = 0x668F55E8
         canvas.drawCircle(x, y, r + r * 0.24f, paint)
         paint.style = Paint.Style.FILL
     }
@@ -385,11 +415,13 @@ internal class PopLogicBoardComponent(
             states.keys.forEach { states[it] = false }
             level.bubbles.forEach { frozenLevels[it.id] = it.frozenLevel }
             chainMarked.clear()
+            pendingPops.clear()
+            popDelayAccumulator = 0f
             moves = 0
             solved = false
             return true
         }
-        if (solved) return true
+        if (solved || pendingPops.isNotEmpty()) return true
         val bubble = level.bubbles.firstOrNull {
             val (x, y) = bubblePosition(it)
             val dx = event.x - x
@@ -408,18 +440,27 @@ internal class PopLogicBoardComponent(
                 val around = surrounding(bubble)
                 around.filter { isCardinal(bubble, it) }.forEach { target ->
                     if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) damageFrozen(target)
-                    else popBubble(target)
+                    else if (states[target.id] != true) pendingPops.addLast(target.id)
                 }
-                around.filter { !isCardinal(bubble, it) && states[it.id] != true }
-                    .forEach { chainMarked.add(it.id) }
+                around.filter { !isCardinal(bubble, it) && states[it.id] != true &&
+                    (frozenLevels[it.id] ?: it.frozenLevel) == 0
+                }.forEach { chainMarked.add(it.id) }
             }
             BubbleType.CHAIN -> {
-                // Only a manually pressed CHAIN bubble starts a propagating wave.
+                // Pressing a CHAIN bubble first marks its neighbors, then starts
+                // a visible, rapid one-by-one wave through those marked bubbles.
                 popBubble(bubble)
-                triggerChainWave(bubble)
+                markAround(bubble, includeDiagonals = true, includeCardinals = true)
+                queueChainWave(bubble)
             }
             BubbleType.OBSTACLE -> Unit
         }
+        if (pendingPops.isEmpty()) checkSolved()
+        return true
+    }
+
+    private fun checkSolved() {
+        if (solved) return
         solved = when (level.goal) {
             "all_raised" -> states.values.none { it }
             else -> level.bubbles.all {
@@ -427,7 +468,6 @@ internal class PopLogicBoardComponent(
             }
         }
         if (solved) onSolved()
-        return true
     }
 
     private fun popBubble(bubble: BubbleDefinition) {
@@ -476,30 +516,22 @@ internal class PopLogicBoardComponent(
         return abs(tx - sx) < 2f || abs(ty - sy) < 2f
     }
 
-    private fun triggerChainWave(start: BubbleDefinition) {
-        // A wave travels only through marked targets. Unmarked bubbles do not
-        // participate, and frozen shells stop propagation without changing type.
-        val queue = java.util.ArrayDeque<BubbleDefinition>()
-        val visited = mutableSetOf<String>()
-        queue.addLast(start)
-        visited.add(start.id)
-
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
+    private fun queueChainWave(start: BubbleDefinition) {
+        // Build breadth-first order once, then reveal it over successive frames.
+        // Frozen shells are blockers and are never added to the pop queue.
+        val frontier = java.util.ArrayDeque<BubbleDefinition>()
+        val visited = mutableSetOf(start.id)
+        frontier.addLast(start)
+        while (frontier.isNotEmpty()) {
+            val current = frontier.removeFirst()
             surrounding(current).forEach { target ->
                 if (target.id in visited || target.id !in chainMarked || states[target.id] == true) {
                     return@forEach
                 }
                 visited.add(target.id)
-
-                // Stone/crystal bubbles are hard blockers for a chain wave.
-                if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) {
-                    return@forEach
-                }
-
-                states[target.id] = true
-                chainMarked.remove(target.id)
-                queue.addLast(target)
+                if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) return@forEach
+                pendingPops.addLast(target.id)
+                frontier.addLast(target)
             }
         }
     }
