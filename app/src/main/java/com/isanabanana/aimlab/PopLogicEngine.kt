@@ -429,7 +429,10 @@ internal class PopLogicBoardComponent(
             if (type == BubbleType.OBSTACLE) {
                 activeTypes[current.id] = BubbleType.CHAIN
                 states[current.id] = false
-                queue.add(current)
+                adjacent(current).forEach { neighbor ->
+                    val neighborType = activeTypes[neighbor.id] ?: neighbor.type
+                    if (neighborType == BubbleType.CHAIN || neighborType == BubbleType.OBSTACLE) queue.add(neighbor)
+                }
                 continue
             }
             toggle(current.id)
