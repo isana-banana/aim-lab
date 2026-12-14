@@ -107,16 +107,16 @@ function renderBoard(){
     layer.append(el);
   });
 }
-function selectBubble(id){
+function selectBubble(id,redraw=true){
   state.selected=id;const b=state.level?.bubbles.find(x=>x.id===id);
   $("deleteBubble").disabled=!b;
-  if(!b){$("selectionInfo").textContent="Belum ada gelembung dipilih.";renderBoard();return;}
+  if(!b){$("selectionInfo").textContent="Belum ada gelembung dipilih.";if(redraw)renderBoard();return;}
   $("selectionInfo").textContent="Dipilih: "+b.id;$("bubbleId").value=b.id;$("bubbleType").value=b.type||"normal";
   $("bubbleRadius").value=b.radius||.055;$("radiusValue").textContent="Radius "+((b.radius||.055)*100).toFixed(1)+"% papan";
-  $("bubbleX").value=Number(b.x).toFixed(3);$("bubbleY").value=Number(b.y).toFixed(3);$("frozenLevel").value=b.frozenLevel||0;renderBoard();
+  $("bubbleX").value=Number(b.x).toFixed(3);$("bubbleY").value=Number(b.y).toFixed(3);$("frozenLevel").value=b.frozenLevel||0;if(redraw)renderBoard();else document.querySelectorAll(".bubble").forEach(el=>el.classList.toggle("selected",el===document.querySelector(".bubble")));
 }
 function startDrag(ev,b,el){
-  ev.preventDefault();ev.stopPropagation();selectBubble(b.id);el.setPointerCapture(ev.pointerId);
+  ev.preventDefault();ev.stopPropagation();selectBubble(b.id,false);el.classList.add("selected");el.setPointerCapture(ev.pointerId);
   const rect=$("board").getBoundingClientRect();
   const move=e=>{const x=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));const y=Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height));b.x=Number((x-.5).toFixed(4));b.y=Number((y-.5).toFixed(4));$("bubbleX").value=b.x;$("bubbleY").value=b.y;el.style.left=(x*100)+"%";el.style.top=(y*100)+"%";setDirty();};
   const end=()=>{el.removeEventListener("pointermove",move);el.removeEventListener("pointerup",end);el.removeEventListener("pointercancel",end);};
@@ -170,7 +170,7 @@ $("toggleSvg").onclick=()=>{$("svgPanel").classList.toggle("hidden");$("svgEdito
 $("applySvg").onclick=()=>{const value=$("svgEditor").value;if(!validSvg(value))return alert("Struktur SVG belum valid.");state.svg=value;renderBoard();setDirty();};
 $("clearSvg").onclick=()=>{$("svgEditor").value="";state.svg=DEFAULT_SVG;renderBoard();setDirty();};
 $("importJson").onclick=()=>$("jsonFile").click();
-$("jsonFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data.id||!Array.isArray(data.bubbles))throw new Error("JSON harus memiliki id dan bubbles[] dalam format manual.");state.level=data;state.level.board=state.level.board||{coordinateSystem:"centered_normalized",layout:{type:"manual"},style:{}};state.level.board.layout={type:"manual"};state.svg=DEFAULT_SVG;$("levelTitle").value=data.name||data.id;$("scriptEditor").value=data.script||"";setDirty();selectBubble(null);renderBoard();}catch(err){alert(err.message);}e.target.value="";};
+$("jsonFile").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data.id)throw new Error("JSON harus memiliki id level.");data.board=data.board||{coordinateSystem:"centered_normalized",layout:{type:"manual"},style:{}};const layout=data.board.layout||{};if(!Array.isArray(data.bubbles)){if(layout.type!=="grid")throw new Error("JSON harus memiliki bubbles[] atau layout grid.");const rows=Number(layout.rows),cols=Number(layout.columns),types=layout.types||[],frozen=layout.frozenLevels||[];data.bubbles=[];for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){const i=row*cols+col;data.bubbles.push({id:"b_"+row+"_"+col,x:Number(layout.startX??-.3)+col*Number(layout.gapX??.15),y:Number(layout.startY??-.3)+row*Number(layout.gapY??.12),type:types[i]||"normal",frozenLevel:Number(frozen[i]||0),radius:Number(layout.radius)||.055});}}data.bubbles=data.bubbles.map((b,i)=>({...b,id:b.id||"bubble_"+(i+1),radius:Number(b.radius)||.055,type:b.type||"normal",frozenLevel:Number(b.frozenLevel)||0}));state.level=data;state.level.board.layout={type:"manual"};state.svg=DEFAULT_SVG;$("levelTitle").value=data.name||data.id;$("scriptEditor").value=data.script||"";setDirty();selectBubble(null);renderBoard();}catch(err){alert(err.message);}e.target.value="";};
 $("exportJson").onclick=()=>{if(!state.level)return alert("Tidak ada level.");const blob=new Blob([JSON.stringify(state.level,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=state.level.id+".json";a.click();URL.revokeObjectURL(a.href);};
 $("applyJson").onclick=()=>{try{const data=JSON.parse($("jsonEditor").value);if(!data.id||!Array.isArray(data.bubbles))throw new Error("Format manual bubbles[] diperlukan.");state.level=data;$("levelTitle").value=data.name||data.id;setDirty();selectBubble(null);renderBoard();}catch(e){alert(e.message);}};
 $("save").onclick=async()=>{try{await saveLevel();alert("Level berhasil disimpan ke Cloudflare D1.");}catch(e){alert(e.message);}};
