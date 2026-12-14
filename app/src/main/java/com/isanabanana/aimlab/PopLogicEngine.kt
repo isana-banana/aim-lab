@@ -22,6 +22,7 @@ internal data class BubbleDefinition(
     val x: Float,
     val y: Float,
     val type: BubbleType,
+    val frozenLevel: Int = 0,
     val neighbors: List<String> = emptyList()
 )
 
@@ -110,7 +111,8 @@ internal object PopLevelLoader {
                     id = "b_${row}_${column}",
                     x = startX + column * gapX,
                     y = startY + row * gapY,
-                    type = parseType(types?.optString(index, "normal") ?: "normal")
+                    type = parseType(types?.optString(index, "normal") ?: "normal"),
+                    frozenLevel = layout.optJSONArray("frozenLevels")?.optInt(index, 0)?.coerceIn(0, 2) ?: 0
                 ))
             }
         }
@@ -125,6 +127,7 @@ internal object PopLevelLoader {
             x = item.getDouble("x").toFloat(),
             y = item.getDouble("y").toFloat(),
             type = parseType(item.optString("type", "normal")),
+            frozenLevel = item.optInt("frozenLevel", 0).coerceIn(0, 2),
             neighbors = neighbors
         )
     }
@@ -146,7 +149,10 @@ internal class PopLogicBoardComponent(
 ) : Component() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val states = level.bubbles.associate { it.id to false }.toMutableMap()
-    private val activeTypes = level.bubbles.associate { it.id to it.type }.toMutableMap()
+    // Type is immutable level data; frozenLevel is a separate protective shell.
+    private val frozenLevels = level.bubbles.associate { it.id to it.frozenLevel }.toMutableMap()
+    // Marked bubbles are targets waiting for a later neighboring pop.
+    private val chainMarked = mutableSetOf<String>()
     private var moves = 0
     private var solved = false
     private var svg: SVG? = null
@@ -239,14 +245,16 @@ internal class PopLogicBoardComponent(
     private fun drawBubble(canvas: Canvas, bubble: BubbleDefinition) {
         val (x, y) = bubblePosition(bubble)
         val pressed = states[bubble.id] == true
-        val type = activeTypes[bubble.id] ?: bubble.type
+        val type = bubble.type
+        val frozen = (frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0
+        val marked = bubble.id in chainMarked
         val r = radius
         paint.shader = null
         paint.style = Paint.Style.FILL
 
         // Glow marks special behavior. The actual silicone bubble body keeps
         // its configured level color, independent from the SVG background.
-        if (!pressed && (type == BubbleType.NEIGHBOR || type == BubbleType.CHAIN)) {
+        if (!frozen && !pressed && (type == BubbleType.NEIGHBOR || type == BubbleType.CHAIN)) {
             val glowColor = if (type == BubbleType.NEIGHBOR) Color.rgb(35, 145, 255)
                 else Color.rgb(155, 70, 245)
             paint.shader = RadialGradient(
@@ -261,13 +269,26 @@ internal class PopLogicBoardComponent(
             canvas.drawOval(x - r * 0.7f, y + r * 0.55f, x + r * 0.7f, y + r * 1.05f, paint)
         }
 
-        if (type == BubbleType.OBSTACLE) {
+        if (frozen) {
             drawFrozenBubble(canvas, x, y, r)
+        } else if (marked && !pressed) {
+            drawChainMarker(canvas, x, y, r)
+            drawRaisedDome(canvas, x, y, r)
         } else if (!pressed) {
             drawRaisedDome(canvas, x, y, r)
         } else {
             drawPressedWell(canvas, x, y, r)
         }
+    }
+
+
+    private fun drawChainMarker(canvas: Canvas, x: Float, y: Float, r: Float) {
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(2f, r * 0.12f)
+        paint.color = Color.rgb(151, 75, 235)
+        canvas.drawCircle(x, y, r + r * 0.24f, paint)
+        paint.style = Paint.Style.FILL
     }
 
     private fun drawFrozenBubble(canvas: Canvas, x: Float, y: Float, r: Float) {
@@ -361,7 +382,8 @@ internal class PopLogicBoardComponent(
         val resetLeft = viewport.worldWidth - 88f
         if (event.x in resetLeft..viewport.worldWidth && event.y in 78f..112f) {
             states.keys.forEach { states[it] = false }
-            level.bubbles.forEach { activeTypes[it.id] = it.type }
+            level.bubbles.forEach { frozenLevels[it.id] = it.frozenLevel }
+            chainMarked.clear()
             moves = 0
             solved = false
             return true
@@ -373,74 +395,94 @@ internal class PopLogicBoardComponent(
             val dy = event.y - y
             dx * dx + dy * dy <= radius * radius
         } ?: return false
-        val selectedType = activeTypes[bubble.id] ?: bubble.type
-        if (selectedType == BubbleType.OBSTACLE) return true
+        if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) return true
         moves++
-        when (selectedType) {
-            BubbleType.NORMAL -> toggle(bubble.id)
-            BubbleType.NEIGHBOR -> {
-                toggle(bubble.id)
-                adjacent(bubble).forEach { applyNeighborEffect(it) }
+        when (bubble.type) {
+            BubbleType.NORMAL -> {
+                popBubble(bubble)
+                markAround(bubble, includeDiagonals = true, includeCardinals = true)
             }
-            BubbleType.CHAIN -> runChain(bubble)
+            BubbleType.NEIGHBOR -> {
+                popBubble(bubble)
+                val around = surrounding(bubble)
+                around.filter { isCardinal(bubble, it) }.forEach { target ->
+                    if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) damageFrozen(target)
+                    else popBubble(target)
+                }
+                around.filter { !isCardinal(bubble, it) && states[it.id] != true }
+                    .forEach { chainMarked.add(it.id) }
+            }
+            BubbleType.CHAIN -> {
+                popBubble(bubble)
+                triggerMarkedByNeighbor(bubble)
+            }
             BubbleType.OBSTACLE -> Unit
         }
         solved = when (level.goal) {
             "all_raised" -> states.values.none { it }
-            else -> level.bubbles.filter { activeTypes[it.id] != BubbleType.OBSTACLE }.all { states[it.id] == true }
+            else -> level.bubbles.all {
+                (frozenLevels[it.id] ?: it.frozenLevel) == 0 && states[it.id] == true
+            }
         }
         if (solved) onSolved()
         return true
     }
 
-    private fun toggle(id: String) { states[id] = !(states[id] ?: false) }
-
-    private fun applyNeighborEffect(target: BubbleDefinition) {
-        val type = activeTypes[target.id] ?: target.type
-        if (type == BubbleType.OBSTACLE) {
-            activeTypes[target.id] = BubbleType.NEIGHBOR
-            states[target.id] = false
-        } else toggle(target.id)
+    private fun popBubble(bubble: BubbleDefinition) {
+        if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) {
+            damageFrozen(bubble)
+            return
+        }
+        states[bubble.id] = true
+        chainMarked.remove(bubble.id)
+        triggerMarkedByNeighbor(bubble)
     }
 
-    private fun adjacent(source: BubbleDefinition): List<BubbleDefinition> {
+    private fun damageFrozen(bubble: BubbleDefinition) {
+        val current = frozenLevels[bubble.id] ?: bubble.frozenLevel
+        if (current > 0) frozenLevels[bubble.id] = current - 1
+    }
+
+    private fun markAround(source: BubbleDefinition, includeDiagonals: Boolean, includeCardinals: Boolean) {
+        surrounding(source).forEach { target ->
+            val diagonal = !isCardinal(source, target)
+            val allowed = if (diagonal) includeDiagonals else includeCardinals
+            if (allowed && states[target.id] != true) chainMarked.add(target.id)
+        }
+    }
+
+    private fun surrounding(source: BubbleDefinition): List<BubbleDefinition> {
         if (source.neighbors.isNotEmpty()) {
             val ids = source.neighbors.toSet()
-            return level.bubbles.filter { it.id in ids && it.type != BubbleType.OBSTACLE }
+            return level.bubbles.filter { it.id in ids }
         }
         val (sx, sy) = bubblePosition(source)
-        return level.bubbles.filter { candidate ->
-            if (candidate.id == source.id) return@filter false
+        val candidates = level.bubbles.filter { it.id != source.id }.map { candidate ->
             val (x, y) = bubblePosition(candidate)
-            val dx = abs(x - sx)
-            val dy = abs(y - sy)
-            (dx < radius * 2.8f && dy < 2f) || (dy < radius * 2.8f && dx < 2f)
+            Triple(candidate, abs(x - sx), abs(y - sy))
         }
+        val stepX = candidates.filter { it.second > 1f && it.third < 2f }.minOfOrNull { it.second } ?: radius * 2.5f
+        val stepY = candidates.filter { it.third > 1f && it.second < 2f }.minOfOrNull { it.third } ?: radius * 2.5f
+        return candidates.filter { (_, dx, dy) ->
+            dx <= stepX * 1.35f && dy <= stepY * 1.35f &&
+                (dx > 1f || dy > 1f)
+        }.map { it.first }
     }
 
-    private fun runChain(start: BubbleDefinition) {
-        val queue = ArrayDeque<BubbleDefinition>()
-        val visited = mutableSetOf<String>()
-        queue.add(start)
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            if (!visited.add(current.id)) continue
-            val type = activeTypes[current.id] ?: current.type
-            if (type == BubbleType.OBSTACLE) {
-                activeTypes[current.id] = BubbleType.CHAIN
-                states[current.id] = false
-                adjacent(current).forEach { neighbor ->
-                    val neighborType = activeTypes[neighbor.id] ?: neighbor.type
-                    if (neighborType == BubbleType.CHAIN || neighborType == BubbleType.OBSTACLE) queue.add(neighbor)
-                }
-                continue
-            }
-            toggle(current.id)
-            if (type == BubbleType.CHAIN) {
-                adjacent(current).forEach { neighbor ->
-                    val neighborType = activeTypes[neighbor.id] ?: neighbor.type
-                    if (neighborType == BubbleType.CHAIN || neighborType == BubbleType.OBSTACLE) queue.add(neighbor)
-                }
+    private fun isCardinal(source: BubbleDefinition, target: BubbleDefinition): Boolean {
+        val (sx, sy) = bubblePosition(source)
+        val (tx, ty) = bubblePosition(target)
+        return abs(tx - sx) < 2f || abs(ty - sy) < 2f
+    }
+
+    private fun triggerMarkedByNeighbor(popped: BubbleDefinition) {
+        // A marked target reacts only when one of its adjacent bubbles has popped.
+        surrounding(popped).filter { it.id in chainMarked && states[it.id] != true }.forEach { target ->
+            if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) damageFrozen(target)
+            else {
+                states[target.id] = true
+                chainMarked.remove(target.id)
+                if (target.type == BubbleType.CHAIN) triggerMarkedByNeighbor(target)
             }
         }
     }
