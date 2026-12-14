@@ -6,7 +6,24 @@
   "board": {
     "coordinateSystem": "centered_normalized",
     "layout": {
-      "type": "manual"
+      "type": "grid",
+      "rows": 3,
+      "columns": 3,
+      "startX": -0.235,
+      "startY": -0.235,
+      "gapX": 0.235,
+      "gapY": 0.235,
+      "types": [
+        "normal",
+        "neighbor",
+        "normal",
+        "chain",
+        "obstacle",
+        "chain",
+        "normal",
+        "neighbor",
+        "normal"
+      ]
     },
     "style": {
       "bubbleColor": "#F5C9E2",
@@ -15,80 +32,6 @@
       "bubblePressedColor": "#DDAACB"
     }
   },
-  "bubbles": [
-    {
-      "id": "b1",
-      "x": 0,
-      "y": -0.33,
-      "type": "normal"
-    },
-    {
-      "id": "b2",
-      "x": -0.14,
-      "y": -0.21,
-      "type": "neighbor"
-    },
-    {
-      "id": "b3",
-      "x": 0,
-      "y": -0.21,
-      "type": "normal"
-    },
-    {
-      "id": "b4",
-      "x": 0.14,
-      "y": -0.21,
-      "type": "normal"
-    },
-    {
-      "id": "b5",
-      "x": -0.25,
-      "y": -0.07,
-      "type": "normal"
-    },
-    {
-      "id": "b6",
-      "x": -0.11,
-      "y": -0.07,
-      "type": "chain"
-    },
-    {
-      "id": "b7",
-      "x": 0.03,
-      "y": -0.07,
-      "type": "chain"
-    },
-    {
-      "id": "b8",
-      "x": 0.17,
-      "y": -0.07,
-      "type": "obstacle"
-    },
-    {
-      "id": "b9",
-      "x": -0.14,
-      "y": 0.07,
-      "type": "normal"
-    },
-    {
-      "id": "b10",
-      "x": 0,
-      "y": 0.07,
-      "type": "neighbor"
-    },
-    {
-      "id": "b11",
-      "x": 0.14,
-      "y": 0.07,
-      "type": "normal"
-    },
-    {
-      "id": "b12",
-      "x": 0,
-      "y": 0.21,
-      "type": "normal"
-    }
-  ],
   "goal": {
     "type": "all_popped"
   },
