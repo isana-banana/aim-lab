@@ -21,7 +21,7 @@ private class PopLogicScene(
         val firstLevel = PopLevelLoader.catalog(host).first()
         val level = PopLevelLoader.load(host, "levels/${firstLevel.id}/level.json")
         add(GameObject("PopLogicBoard").apply {
-            addComponent(PopLogicBoardComponent(host, level, host.gameView.viewport) {
+            addComponent(PopLogicBoardComponent(host, level, { host.gameView.viewport }) {
                 host.runOnUiThread {
                     Toast.makeText(host, "Level selesai!", Toast.LENGTH_SHORT).show()
                 }
