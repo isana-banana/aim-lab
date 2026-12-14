@@ -44,3 +44,10 @@ Keep the token private. It is only used by the build workflow to read AIM v0.5.
 
 
 Starter reset: clean AIM v0.5 single-file learning workspace.
+
+
+## Pop It Logic level editor
+
+The visual editor is in [`editor/`](editor/). It supports level selection, SVG import, script-text import, bubble creation, drag positioning, and per-bubble radius/type/frozen-layer editing. Level JSON, SVG source, and script text are stored in Cloudflare D1 (no R2).
+
+See [Cloudflare D1 setup](cloudflare/README.md) for database migrations, Worker deployment, editor hosting, and API configuration. The Android game currently retains bundled example levels as its offline fallback; connecting its level loader to the deployed D1 API is a separate runtime integration step.
