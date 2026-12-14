@@ -176,7 +176,11 @@ internal class PopLogicBoardComponent(
         while (pendingPops.isNotEmpty() && popDelayAccumulator >= popDelaySeconds) {
             popDelayAccumulator -= popDelaySeconds
             val id = pendingPops.removeFirst()
-            states[id] = true
+            val target = level.bubbles.firstOrNull { it.id == id }
+            if (target != null) {
+                if ((frozenLevels[id] ?: target.frozenLevel) > 0) damageFrozen(target)
+                else states[id] = true
+            }
             chainMarked.remove(id)
         }
         if (pendingPops.isEmpty()) {
@@ -531,13 +535,10 @@ internal class PopLogicBoardComponent(
                     return@forEach
                 }
                 visited.add(target.id)
-                if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) {
-                    damageFrozen(target)
-                    chainMarked.remove(target.id)
-                    return@forEach
-                }
                 pendingPops.addLast(target.id)
-                frontier.addLast(target)
+                if ((frozenLevels[target.id] ?: target.frozenLevel) == 0) {
+                    frontier.addLast(target)
+                }
             }
         }
     }
