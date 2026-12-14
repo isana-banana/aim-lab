@@ -143,7 +143,7 @@ internal object PopLevelLoader {
 internal class PopLogicBoardComponent(
     private val context: Context,
     private val level: PopLevel,
-    private val viewport: com.isanabanana.aim.VirtualViewport,
+    private val viewportProvider: () -> com.isanabanana.aim.VirtualViewport,
     private val onSolved: () -> Unit
 ) : Component() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -160,6 +160,7 @@ internal class PopLogicBoardComponent(
     }.getOrDefault(Color.rgb(243, 205, 227))
     private val edgeColor = Color.rgb(202, 143, 185)
     private val highlightColor = Color.rgb(255, 246, 252)
+    private val viewport: com.isanabanana.aim.VirtualViewport get() = viewportProvider()
 
     override fun onAttach() {
         svg = runCatching { SVG.getFromAsset(context.assets, level.background) }.getOrNull()
