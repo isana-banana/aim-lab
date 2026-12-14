@@ -260,8 +260,8 @@ internal class PopLogicBoardComponent(
                 else Color.rgb(155, 70, 245)
             paint.shader = RadialGradient(
                 x, y + r * 0.72f, r * 1.7f,
-                intArrayOf(((glowColor and 0x00FFFFFF) or 0xAA000000).toInt(),
-                    ((glowColor and 0x00FFFFFF) or 0x66000000).toInt(), Color.TRANSPARENT),
+                intArrayOf((glowColor and 0x00FFFFFF) or 0xAA000000.toInt(),
+                    (glowColor and 0x00FFFFFF) or 0x66000000.toInt(), Color.TRANSPARENT),
                 floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP
             )
             canvas.drawOval(x - r * 1.7f, y - r * 0.4f, x + r * 1.7f, y + r * 1.55f, paint)
