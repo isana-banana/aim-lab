@@ -31,7 +31,10 @@ internal data class PopLevel(
     val layoutType: String,
     val bubbles: List<BubbleDefinition>,
     val maxMoves: Int,
-    val goal: String
+    val goal: String,
+    val bubbleColor: Int,
+    val bubbleEdgeColor: Int,
+    val bubbleHighlightColor: Int
 )
 
 internal data class LevelCatalogEntry(val id: String, val title: String)
@@ -67,6 +70,10 @@ internal object PopLevelLoader {
             "A bubble references an unknown neighbor."
         }
         val goal = root.optJSONObject("goal")?.optString("type", "all_popped") ?: "all_popped"
+        val style = board.optJSONObject("style")
+        fun styleColor(key: String, fallback: String): Int = runCatching {
+            Color.parseColor(style?.optString(key, fallback) ?: fallback)
+        }.getOrDefault(Color.parseColor(fallback))
         return PopLevel(
             id = root.optString("id", "level"),
             title = root.optString("name", "Pop Logic"),
@@ -74,7 +81,10 @@ internal object PopLevelLoader {
             layoutType = layoutType,
             bubbles = bubbles,
             maxMoves = root.optJSONObject("limits")?.optInt("maxMoves", 0) ?: 0,
-            goal = goal
+            goal = goal,
+            bubbleColor = styleColor("bubbleColor", "#F3CDE3"),
+            bubbleEdgeColor = styleColor("bubbleEdgeColor", "#CA8FB9"),
+            bubbleHighlightColor = styleColor("bubbleHighlightColor", "#FFF6FC")
         )
     }
 
@@ -155,11 +165,9 @@ internal class PopLogicBoardComponent(
     private var centerX = 180f
     private var centerY = 330f
     private var radius = 18f
-    private val bubbleColor = runCatching {
-        Color.parseColor("#F3CDE3")
-    }.getOrDefault(Color.rgb(243, 205, 227))
-    private val edgeColor = Color.rgb(202, 143, 185)
-    private val highlightColor = Color.rgb(255, 246, 252)
+    private val bubbleColor = level.bubbleColor
+    private val edgeColor = level.bubbleEdgeColor
+    private val highlightColor = level.bubbleHighlightColor
     private val viewport: com.isanabanana.aim.VirtualViewport get() = viewportProvider()
 
     override fun onAttach() {
