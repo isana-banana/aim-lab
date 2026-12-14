@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360">
+  <defs>
+    <linearGradient id="shell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EAF5FF"/>
+      <stop offset="1" stop-color="#DCE8FA"/>
+    </linearGradient>
+    <linearGradient id="silicone" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#E3F1FC"/>
+      <stop offset="1" stop-color="#CDE3F5"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="350" height="350" rx="34" fill="url(#shell)"/>
+  <rect x="13" y="13" width="334" height="334" rx="27" fill="url(#silicone)" stroke="#91BBDD" stroke-width="5"/>
+  <rect x="21" y="21" width="318" height="318" rx="21" fill="none" stroke="#F7FCFF" stroke-width="3" opacity=".95"/>
+</svg>
