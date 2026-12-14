@@ -146,6 +146,7 @@ internal class PopLogicBoardComponent(
 ) : Component() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val states = level.bubbles.associate { it.id to false }.toMutableMap()
+    private val activeTypes = level.bubbles.associate { it.id to it.type }.toMutableMap()
     private var moves = 0
     private var solved = false
     private var svg: SVG? = null
@@ -184,8 +185,12 @@ internal class PopLogicBoardComponent(
 
     override fun draw(canvas: Canvas) {
         updateLayout()
-        // The SVG destination rectangle is explicitly centered and fitted.
-        svg?.renderToCanvas(canvas, board)
+        val surfaceSave = canvas.save()
+        canvas.clipRect(0f, 0f, viewport.worldWidth, viewport.worldHeight)
+        canvas.translate(board.left, board.top)
+        canvas.scale(board.width() / 360f, board.height() / 360f)
+        svg?.renderToCanvas(canvas)
+        canvas.restoreToCount(surfaceSave)
 
         drawHeader(canvas)
         level.bubbles.forEach { drawBubble(canvas, it) }
@@ -234,38 +239,59 @@ internal class PopLogicBoardComponent(
     private fun drawBubble(canvas: Canvas, bubble: BubbleDefinition) {
         val (x, y) = bubblePosition(bubble)
         val pressed = states[bubble.id] == true
+        val type = activeTypes[bubble.id] ?: bubble.type
         val r = radius
         paint.shader = null
         paint.style = Paint.Style.FILL
 
         // Glow marks special behavior. The actual silicone bubble body keeps
         // its configured level color, independent from the SVG background.
-        if (!pressed && (bubble.type == BubbleType.NEIGHBOR || bubble.type == BubbleType.CHAIN)) {
-            // Special-rule glow is cast onto the board just below the bubble,
-            // like a small LED shining through silicone. It switches off on pop.
-            val glowColor = if (bubble.type == BubbleType.NEIGHBOR) Color.rgb(70, 164, 255)
-                else Color.rgb(171, 104, 255)
+        if (!pressed && (type == BubbleType.NEIGHBOR || type == BubbleType.CHAIN)) {
+            val glowColor = if (type == BubbleType.NEIGHBOR) Color.rgb(35, 145, 255)
+                else Color.rgb(155, 70, 245)
             paint.shader = RadialGradient(
-                x, y + r * 0.55f, r * 1.35f,
-                intArrayOf((glowColor and 0x00FFFFFF) or 0x66000000, (glowColor and 0x00FFFFFF) or 0x22000000, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                x, y + r * 0.72f, r * 1.7f,
+                intArrayOf((glowColor and 0x00FFFFFF) or 0xAA000000,
+                    (glowColor and 0x00FFFFFF) or 0x66000000, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP
             )
-            canvas.drawOval(x - r * 1.45f, y - r * 0.45f, x + r * 1.45f, y + r * 1.45f, paint)
+            canvas.drawOval(x - r * 1.7f, y - r * 0.4f, x + r * 1.7f, y + r * 1.55f, paint)
             paint.shader = null
+            paint.color = (glowColor and 0x00FFFFFF) or 0x55000000
+            canvas.drawOval(x - r * 0.7f, y + r * 0.55f, x + r * 0.7f, y + r * 1.05f, paint)
         }
 
-        if (!pressed) drawRaisedDome(canvas, x, y, r) else drawPressedWell(canvas, x, y, r)
-
-        if (bubble.type == BubbleType.OBSTACLE) {
-            paint.shader = null
-            paint.style = Paint.Style.FILL
-            paint.color = Color.rgb(73, 81, 97)
-            canvas.drawCircle(x, y, r, paint)
-            paint.color = Color.WHITE
-            paint.textAlign = Paint.Align.CENTER
-            paint.textSize = r
-            canvas.drawText("×", x, y + r * 0.34f, paint)
+        if (type == BubbleType.OBSTACLE) {
+            drawFrozenBubble(canvas, x, y, r)
+        } else if (!pressed) {
+            drawRaisedDome(canvas, x, y, r)
+        } else {
+            drawPressedWell(canvas, x, y, r)
         }
+    }
+
+    private fun drawFrozenBubble(canvas: Canvas, x: Float, y: Float, r: Float) {
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = 0x55312635
+        canvas.drawCircle(x, y + r * 0.18f, r + 2f, paint)
+        paint.color = Color.rgb(91, 97, 111)
+        canvas.drawCircle(x, y, r, paint)
+        paint.shader = LinearGradient(x-r, y-r, x+r, y+r,
+            intArrayOf(Color.rgb(176,180,190), Color.rgb(100,106,120), Color.rgb(55,61,75)),
+            null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(x, y-r*0.04f, r-2f, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(1.5f, r*0.075f)
+        paint.color = 0xCC343B49.toInt()
+        val cracks = android.graphics.Path().apply {
+            moveTo(x-r*0.12f,y-r*0.82f); lineTo(x+r*0.02f,y-r*0.18f)
+            lineTo(x-r*0.34f,y+r*0.16f)
+            moveTo(x+r*0.02f,y-r*0.18f); lineTo(x+r*0.42f,y+r*0.42f)
+        }
+        canvas.drawPath(cracks, paint)
+        paint.style = Paint.Style.FILL
     }
 
     private fun drawRaisedDome(canvas: Canvas, x: Float, y: Float, r: Float) {
@@ -335,6 +361,7 @@ internal class PopLogicBoardComponent(
         val resetLeft = viewport.worldWidth - 88f
         if (event.x in resetLeft..viewport.worldWidth && event.y in 78f..112f) {
             states.keys.forEach { states[it] = false }
+            level.bubbles.forEach { activeTypes[it.id] = it.type }
             moves = 0
             solved = false
             return true
@@ -346,26 +373,35 @@ internal class PopLogicBoardComponent(
             val dy = event.y - y
             dx * dx + dy * dy <= radius * radius
         } ?: return false
-        if (bubble.type == BubbleType.OBSTACLE) return true
+        val selectedType = activeTypes[bubble.id] ?: bubble.type
+        if (selectedType == BubbleType.OBSTACLE) return true
         moves++
-        when (bubble.type) {
+        when (selectedType) {
             BubbleType.NORMAL -> toggle(bubble.id)
             BubbleType.NEIGHBOR -> {
                 toggle(bubble.id)
-                adjacent(bubble).forEach { toggle(it.id) }
+                adjacent(bubble).forEach { applyNeighborEffect(it) }
             }
             BubbleType.CHAIN -> runChain(bubble)
             BubbleType.OBSTACLE -> Unit
         }
         solved = when (level.goal) {
             "all_raised" -> states.values.none { it }
-            else -> level.bubbles.filter { it.type != BubbleType.OBSTACLE }.all { states[it.id] == true }
+            else -> level.bubbles.filter { activeTypes[it.id] != BubbleType.OBSTACLE }.all { states[it.id] == true }
         }
         if (solved) onSolved()
         return true
     }
 
     private fun toggle(id: String) { states[id] = !(states[id] ?: false) }
+
+    private fun applyNeighborEffect(target: BubbleDefinition) {
+        val type = activeTypes[target.id] ?: target.type
+        if (type == BubbleType.OBSTACLE) {
+            activeTypes[target.id] = BubbleType.NEIGHBOR
+            states[target.id] = false
+        } else toggle(target.id)
+    }
 
     private fun adjacent(source: BubbleDefinition): List<BubbleDefinition> {
         if (source.neighbors.isNotEmpty()) {
@@ -374,7 +410,7 @@ internal class PopLogicBoardComponent(
         }
         val (sx, sy) = bubblePosition(source)
         return level.bubbles.filter { candidate ->
-            if (candidate.id == source.id || candidate.type == BubbleType.OBSTACLE) return@filter false
+            if (candidate.id == source.id) return@filter false
             val (x, y) = bubblePosition(candidate)
             val dx = abs(x - sx)
             val dy = abs(y - sy)
@@ -388,10 +424,20 @@ internal class PopLogicBoardComponent(
         queue.add(start)
         while (queue.isNotEmpty()) {
             val current = queue.removeFirst()
-            if (!visited.add(current.id) || current.type == BubbleType.OBSTACLE) continue
+            if (!visited.add(current.id)) continue
+            val type = activeTypes[current.id] ?: current.type
+            if (type == BubbleType.OBSTACLE) {
+                activeTypes[current.id] = BubbleType.CHAIN
+                states[current.id] = false
+                queue.add(current)
+                continue
+            }
             toggle(current.id)
-            if (current.type == BubbleType.CHAIN) {
-                adjacent(current).filter { it.type == BubbleType.CHAIN }.forEach { queue.add(it) }
+            if (type == BubbleType.CHAIN) {
+                adjacent(current).forEach { neighbor ->
+                    val neighborType = activeTypes[neighbor.id] ?: neighbor.type
+                    if (neighborType == BubbleType.CHAIN || neighborType == BubbleType.OBSTACLE) queue.add(neighbor)
+                }
             }
         }
     }
