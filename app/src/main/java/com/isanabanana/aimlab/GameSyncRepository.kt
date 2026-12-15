@@ -43,21 +43,30 @@ class GameSyncRepository(context: Context) {
     fun cachedProgress(levelId: String): JSONObject? = store.getProgress(levelId)
     fun cachedLevelIds(): List<String> = store.cachedLevelIds()
 
+    internal fun loadLevel(levelId: String, onComplete: (PopLevel?, String?, String?) -> Unit) {
+        executor.execute {
+            try {
+                val json = store.getLevelJson(levelId)
+                    ?: throw IllegalStateException("Data $levelId belum tersedia di cache.")
+                val svg = store.getLevelSvg(levelId).orEmpty()
+                if (svg.isBlank()) throw IllegalStateException("SVG papan untuk $levelId belum tersedia.")
+                onComplete(PopLevelLoader.load(JSONObject(json)), svg, null)
+            } catch (error: Exception) {
+                onComplete(null, null, error.message ?: "Gagal memuat level.")
+            }
+        }
+    }
+
     internal fun loadFirstLevel(onComplete: (PopLevel?, String?, String?) -> Unit) {
         sync { _, syncMessage ->
-            executor.execute {
-                try {
-                    val id = store.cachedLevelIds().sorted().take(10).firstOrNull()
-                        ?: throw IllegalStateException("Belum ada level di D1 dan belum ada cache offline.")
-                    val json = store.getLevelJson(id)
-                        ?: throw IllegalStateException("Data $id belum tersedia di cache.")
-                    val svg = store.getLevelSvg(id).orEmpty()
-                    if (svg.isBlank()) throw IllegalStateException("SVG papan untuk $id belum tersedia.")
-                    val level = PopLevelLoader.load(JSONObject(json))
-                    onComplete(level, svg, null)
-                } catch (error: Exception) {
-                    onComplete(null, null, error.message ?: syncMessage)
-                }
+            val ids = store.cachedLevelIds().sorted().take(10)
+            val firstId = ids.firstOrNull()
+            if (firstId == null) {
+                onComplete(null, null, syncMessage.ifBlank {
+                    "Belum ada level di D1 dan belum ada cache offline."
+                })
+            } else {
+                loadLevel(firstId, onComplete)
             }
         }
     }
