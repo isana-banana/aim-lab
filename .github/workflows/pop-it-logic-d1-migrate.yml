@@ -1,6 +1,12 @@
 name: Apply Pop It Logic D1 migrations
 
 on:
+  push:
+    branches:
+      - game/pop-it-logic
+    paths:
+      - "cloudflare/migrations/**"
+      - ".github/workflows/pop-it-logic-d1-migrate.yml"
   workflow_dispatch:
 
 permissions:
