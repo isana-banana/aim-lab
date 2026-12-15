@@ -70,13 +70,6 @@ private class PopLogicScene(
                 level,
                 { host.gameView.viewport },
                 {
-                    syncRepository.saveProgress(
-                        level.id,
-                        org.json.JSONObject()
-                            .put("schemaVersion", 1)
-                            .put("levelId", level.id)
-                            .put("solved", true)
-                    )
                     host.runOnUiThread {
                         Toast.makeText(host, "Level selesai!", Toast.LENGTH_SHORT).show()
                     }
