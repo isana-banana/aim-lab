@@ -550,9 +550,8 @@ internal class PopLogicBoardComponent(
             dx * dx + dy * dy <= hitRadius * hitRadius
         } ?: return false
         if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) return true
-        val wasChainMarked = bubble.id in chainMarked
         moves++
-        activateBubble(bubble, wasChainMarked)
+        activateBubble(bubble)
         if (pendingPops.isEmpty()) checkSolved()
         persistProgress()
         return true
@@ -615,7 +614,7 @@ internal class PopLogicBoardComponent(
         return abs(tx - sx) < 2f || abs(ty - sy) < 2f
     }
 
-    private fun activateBubble(bubble: BubbleDefinition, wasMarked: Boolean = bubble.id in chainMarked) {
+    private fun activateBubble(bubble: BubbleDefinition) {
         if (states[bubble.id] == true) return
         if (bubble.type == BubbleType.OBSTACLE) {
             if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) damageFrozen(bubble)
