@@ -161,6 +161,8 @@ internal class PopLogicBoardComponent(
     // Marked bubbles are targets waiting for a later neighboring pop.
     private val chainMarked = mutableSetOf<String>()
     private var moves = 0
+    private var elapsedMs = 0L
+    private var snapshotTimer = 0f
     private var solved = false
     private val pendingPops = java.util.ArrayDeque<String>()
     private var popDelayAccumulator = 0f
@@ -178,6 +180,7 @@ internal class PopLogicBoardComponent(
                 }
             }
             moves = saved.optInt("moves", 0).coerceAtLeast(0)
+            elapsedMs = saved.optLong("elapsedMs", 0L).coerceAtLeast(0L)
             solved = saved.optBoolean("solved", false)
             val marked = saved.optJSONArray("chainMarked")
             if (marked != null) for (i in 0 until marked.length()) chainMarked.add(marked.getString(i))
@@ -205,6 +208,7 @@ internal class PopLogicBoardComponent(
             .put("pendingPops", queued)
             .put("popDelayAccumulator", popDelayAccumulator.toDouble())
             .put("moves", moves)
+            .put("elapsedMs", elapsedMs)
             .put("solved", solved))
     }
     private val board = RectF()
@@ -218,8 +222,14 @@ internal class PopLogicBoardComponent(
     }
 
     override fun update(deltaSeconds: Float) {
-        if (pendingPops.isEmpty()) return
-        popDelayAccumulator += deltaSeconds.coerceAtMost(0.1f)
+        val safeDelta = deltaSeconds.coerceAtMost(0.1f).coerceAtLeast(0f)
+        elapsedMs += (safeDelta * 1000f).toLong()
+        snapshotTimer += safeDelta
+        if (pendingPops.isEmpty()) {
+            if (snapshotTimer >= 5f) { snapshotTimer = 0f; persistProgress() }
+            return
+        }
+        popDelayAccumulator += safeDelta
         var changed = false
         while (pendingPops.isNotEmpty() && popDelayAccumulator >= popDelaySeconds) {
             popDelayAccumulator -= popDelaySeconds
@@ -232,11 +242,12 @@ internal class PopLogicBoardComponent(
             chainMarked.remove(id)
             changed = true
         }
-        if (changed) persistProgress()
+        if (changed) { persistProgress(); snapshotTimer = 0f }
         if (pendingPops.isEmpty()) {
             popDelayAccumulator = 0f
             checkSolved()
             persistProgress()
+            snapshotTimer = 0f
         }
     }
 
