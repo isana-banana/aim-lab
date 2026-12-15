@@ -650,8 +650,11 @@ internal class PopLogicBoardComponent(
             BubbleType.ICE -> {
                 popBubble(bubble)
                 // Freeze all eight surrounding bubbles; stones are immune.
-                surrounding(bubble).filter { it.type != BubbleType.OBSTACLE && states[it.id] != true }
-                    .forEach { target -> frozenLevels[target.id] = maxOf(frozenLevels[target.id] ?: target.frozenLevel, 1) }
+                surrounding(bubble).filter {
+                    it.type != BubbleType.OBSTACLE && states[it.id] != true && it.id !in pendingPops
+                }.forEach { target ->
+                    frozenLevels[target.id] = maxOf(frozenLevels[target.id] ?: target.frozenLevel, 1)
+                }
             }
             BubbleType.MAGNET -> {
                 popBubble(bubble)
