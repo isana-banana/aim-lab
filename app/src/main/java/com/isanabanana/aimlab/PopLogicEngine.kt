@@ -196,7 +196,7 @@ internal class PopLogicBoardComponent(
                 val savedPositions = saved.optJSONObject("positions")
                 if (savedPositions?.has(bubble.id) == true) {
                     val point = savedPositions.optJSONObject(bubble.id)
-                    if (point != null) positions[bubble.id] = Pair(point.optDouble("x", bubble.x).toFloat(), point.optDouble("y", bubble.y).toFloat())
+                    if (point != null) positions[bubble.id] = Pair(point.optDouble("x", bubble.x.toDouble()).toFloat(), point.optDouble("y", bubble.y.toDouble()).toFloat())
                 }
             }
             moves = saved.optInt("moves", 0).coerceAtLeast(0)
