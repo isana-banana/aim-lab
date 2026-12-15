@@ -52,6 +52,8 @@ class GameSyncRepository(context: Context) {
                     for (i in 0 until levels.length()) {
                         val item = levels.getJSONObject(i)
                         val id = item.getString("id")
+                        val updatedAt = item.optString("updated_at", "")
+                        if (store.isLevelCurrent(id, updatedAt)) continue
                         val detail = request("GET", "/api/levels/$id")
                         val levelJson = detail.getJSONObject("level").toString()
                         store.cacheLevel(
