@@ -81,7 +81,7 @@ export default {
       if (parts[1] === "levels") {
         if (request.method === "GET" && parts.length === 2) {
           const { results = [] } = await env.DB.prepare(
-            "SELECT id, title, updated_at FROM levels ORDER BY updated_at DESC, id ASC"
+            "SELECT id, title, updated_at FROM levels ORDER BY id ASC LIMIT 10"
           ).all();
           return response({ levels: results }, 200, cors);
         }
