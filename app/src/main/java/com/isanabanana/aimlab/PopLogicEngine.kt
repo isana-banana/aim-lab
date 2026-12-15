@@ -379,6 +379,7 @@ internal class PopLogicBoardComponent(
                 paint.style = Paint.Style.FILL
                 paint.textAlign = Paint.Align.CENTER
                 paint.textSize = r * 1.05f
+                paint.color = Color.WHITE
                 paint.alpha = 205
                 paint.typeface = android.graphics.Typeface.DEFAULT
                 canvas.drawText(symbol, x, y + r * 0.38f, paint)
