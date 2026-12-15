@@ -43,7 +43,7 @@ class GameSyncRepository(context: Context) {
     fun cachedProgress(levelId: String): JSONObject? = store.getProgress(levelId)
     fun cachedLevelIds(): List<String> = store.cachedLevelIds()
 
-    fun loadFirstLevel(onComplete: (PopLevel?, String?, String?) -> Unit) {
+    internal fun loadFirstLevel(onComplete: (PopLevel?, String?, String?) -> Unit) {
         sync { _, syncMessage ->
             executor.execute {
                 try {
