@@ -10,14 +10,19 @@ function response(data, status = 200, headers = {}) {
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
-  const allowed = env.EDITOR_ORIGIN || "";
-  return {
-    "access-control-allow-origin": origin === allowed ? origin : allowed,
+  const requestOrigin = new URL(request.url).origin;
+  const configured = env.EDITOR_ORIGIN || "";
+  const allowedOrigin = origin && (origin === requestOrigin || origin === configured)
+    ? origin
+    : "";
+  const headers = {
     "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
     "access-control-allow-headers": "content-type, authorization",
     "access-control-max-age": "86400",
     "vary": "Origin",
   };
+  if (allowedOrigin) headers["access-control-allow-origin"] = allowedOrigin;
+  return headers;
 }
 
 function authorized(request, env) {
