@@ -357,10 +357,6 @@ internal class PopLogicBoardComponent(
 
         if (frozen) {
             drawFrozenBubble(canvas, x, y, r)
-            if (marked) drawChainMarker(canvas, x, y, r)
-        } else if (marked && !pressed) {
-            drawRaisedDome(canvas, x, y, r)
-            drawChainMarker(canvas, x, y, r)
         } else if (!pressed) {
             drawRaisedDome(canvas, x, y, r)
         } else {
@@ -503,12 +499,12 @@ internal class PopLogicBoardComponent(
             }
             if (event.x in (centerX - 37f)..(centerX + 37f)) {
                 states.keys.forEach { states[it] = false }
-            level.bubbles.forEach { frozenLevels[it.id] = it.frozenLevel }
-            chainMarked.clear()
-            pendingPops.clear()
-            popDelayAccumulator = 0f
-            moves = 0
-            solved = false
+                level.bubbles.forEach { frozenLevels[it.id] = it.frozenLevel }
+                chainMarked.clear()
+                pendingPops.clear()
+                popDelayAccumulator = 0f
+                moves = 0
+                solved = false
                 persistProgress()
                 return true
             }
