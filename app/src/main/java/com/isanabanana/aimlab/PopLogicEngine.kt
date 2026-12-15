@@ -162,6 +162,18 @@ internal class PopLogicBoardComponent(
     private val popDelaySeconds = 0.035f
     private var svg: SVG? = null
 
+    // Vector indicators are parsed once and rendered with canvas-layer alpha,
+    // so their transparency is consistent on every Android emoji/font renderer.
+    private val bombIcon: SVG? by lazy {
+        runCatching { SVG.getFromString(BOMB_ICON_SVG) }.getOrNull()
+    }
+    private val radiationIcon: SVG? by lazy {
+        runCatching { SVG.getFromString(RADIATION_ICON_SVG) }.getOrNull()
+    }
+    private val splashMarker: SVG? by lazy {
+        runCatching { SVG.getFromString(SPLASH_MARKER_SVG) }.getOrNull()
+    }
+
     init {
         initialProgress?.let { saved ->
             val savedStates = saved.optJSONObject("states")
@@ -363,46 +375,38 @@ internal class PopLogicBoardComponent(
             drawPressedWell(canvas, x, y, r)
         }
 
-        // Red, translucent marking is layered over the bubble so its silicone
-        // surface remains visible underneath the reaction-target indicator.
-        if (marked) drawChainMarker(canvas, x, y, r)
+        // The target marker is a translucent SVG splash laid over the dome.
+        if (marked) drawTransparentSvg(canvas, splashMarker, x, y, r * 2.25f, 112)
 
-        // Special bubble types use translucent emoji instead of colored halos.
+        // Neighbor and chain bubbles use translucent vector artwork, not font glyphs.
         if (!frozen && !pressed) {
-            val symbol = when (type) {
-                BubbleType.NEIGHBOR -> "💣"
-                BubbleType.CHAIN -> "☢️"
+            val icon = when (type) {
+                BubbleType.NEIGHBOR -> bombIcon
+                BubbleType.CHAIN -> radiationIcon
                 else -> null
             }
-            if (symbol != null) {
-                paint.shader = null
-                paint.style = Paint.Style.FILL
-                paint.textAlign = Paint.Align.CENTER
-                paint.textSize = r * 1.05f
-                paint.color = Color.WHITE
-                paint.alpha = 205
-                paint.typeface = android.graphics.Typeface.DEFAULT
-                canvas.drawText(symbol, x, y + r * 0.38f, paint)
-                paint.alpha = 255
-            }
+            if (icon != null) drawTransparentSvg(canvas, icon, x, y, r * 1.18f, 188)
         }
     }
 
-
-    private fun drawChainMarker(canvas: Canvas, x: Float, y: Float, r: Float) {
-        paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(
-            x, y - r * 0.12f, r * 1.18f,
-            intArrayOf(0x35FF3030, 0x20FF3030, 0x08FF3030, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.58f, 0.86f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(x, y, r * 1.12f, paint)
-        paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = maxOf(0.8f, r * 0.035f)
-        paint.color = 0x55FF4545
-        canvas.drawCircle(x, y, r + r * 0.16f, paint)
-        paint.style = Paint.Style.FILL
+    private fun drawTransparentSvg(
+        canvas: Canvas,
+        image: SVG?,
+        centerX: Float,
+        centerY: Float,
+        size: Float,
+        alpha: Int
+    ) {
+        if (image == null || size <= 0f) return
+        val save = canvas.save()
+        val left = centerX - size * 0.5f
+        val top = centerY - size * 0.5f
+        canvas.translate(left, top)
+        canvas.scale(size / 100f, size / 100f)
+        val layer = canvas.saveLayerAlpha(RectF(0f, 0f, 100f, 100f), alpha)
+        image.renderToCanvas(canvas)
+        canvas.restoreToCount(layer)
+        canvas.restoreToCount(save)
     }
 
     private fun drawFrozenBubble(canvas: Canvas, x: Float, y: Float, r: Float) {
@@ -528,7 +532,7 @@ internal class PopLogicBoardComponent(
         when (bubble.type) {
             BubbleType.NORMAL -> {
                 popBubble(bubble)
-                markAround(bubble, includeDiagonals = true, includeCardinals = true)
+                markAround(bubble, includeDiagonals = false, includeCardinals = true)
             }
             BubbleType.NEIGHBOR -> {
                 popBubble(bubble)
@@ -632,4 +636,37 @@ internal class PopLogicBoardComponent(
             }
         }
     }
+    private companion object {
+        const val BOMB_ICON_SVG = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+              <g opacity="0.9">
+                <path d="M58 23 L69 12 L78 21 L67 32" fill="#F2B84B" stroke="#714A32" stroke-width="4" stroke-linejoin="round"/>
+                <path d="M72 10 Q80 3 86 10 Q88 16 82 19" fill="none" stroke="#E58B35" stroke-width="4" stroke-linecap="round"/>
+                <circle cx="49" cy="56" r="31" fill="#343B4A" stroke="#202633" stroke-width="5"/>
+                <path d="M28 47 Q34 29 52 28" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round"/>
+                <circle cx="39" cy="68" r="5" fill="#FFFFFF" fill-opacity="0.18"/>
+              </g>
+            </svg>
+        """
+        const val RADIATION_ICON_SVG = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+              <g fill="#FFD34E" fill-opacity="0.88" stroke="#493B20" stroke-width="3.5" stroke-linejoin="round">
+                <circle cx="50" cy="50" r="11"/>
+                <path d="M43 35 L34 12 Q50 5 66 12 L57 35 Q50 31 43 35Z"/>
+                <path d="M36 58 L12 69 Q4 54 12 39 L37 46 Q33 52 36 58Z"/>
+                <path d="M64 58 L88 69 Q96 54 88 39 L63 46 Q67 52 64 58Z"/>
+              </g>
+              <circle cx="50" cy="50" r="39" fill="none" stroke="#493B20" stroke-opacity="0.5" stroke-width="3"/>
+            </svg>
+        """
+        const val SPLASH_MARKER_SVG = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+              <path d="M50 2 L59 22 L76 9 L75 31 L98 30 L83 48 L99 62 L77 67 L82 91 L60 79 L49 99 L39 78 L17 91 L22 68 L1 60 L17 45 L3 28 L27 30 L29 7 L45 23Z"
+                fill="#FF3434" fill-opacity="0.34" stroke="#FF4545" stroke-opacity="0.42" stroke-width="3" stroke-linejoin="round"/>
+              <path d="M50 19 C67 19 81 33 81 50 C81 67 67 81 50 81 C33 81 19 67 19 50 C19 33 33 19 50 19Z"
+                fill="#FF4B4B" fill-opacity="0.13"/>
+            </svg>
+        """
+    }
+
 }
