@@ -527,6 +527,7 @@ internal class PopLogicBoardComponent(
             if (event.x in (centerX - 37f)..(centerX + 37f)) {
                 states.keys.forEach { states[it] = false }
                 level.bubbles.forEach { frozenLevels[it.id] = it.frozenLevel }
+                level.bubbles.forEach { positions[it.id] = Pair(it.x, it.y) }
                 chainMarked.clear()
                 pendingPops.clear()
                 popDelayAccumulator = 0f
@@ -615,7 +616,13 @@ internal class PopLogicBoardComponent(
     }
 
     private fun activateBubble(bubble: BubbleDefinition, wasMarked: Boolean = bubble.id in chainMarked) {
-        if (states[bubble.id] == true || bubble.type == BubbleType.OBSTACLE) return
+        if (states[bubble.id] == true) return
+        if (bubble.type == BubbleType.OBSTACLE) {
+            if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) damageFrozen(bubble)
+            else states[bubble.id] = true
+            chainMarked.remove(bubble.id)
+            return
+        }
         if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) {
             damageFrozen(bubble)
             chainMarked.remove(bubble.id)
@@ -639,7 +646,7 @@ internal class PopLogicBoardComponent(
             BubbleType.CHAIN -> {
                 popBubble(bubble)
                 // Chain is a trigger only: it never creates new marks.
-                if (wasMarked || bubble.id == chainActivationId) queueChainWave(bubble)
+                queueChainWave(bubble)
             }
             BubbleType.ICE -> {
                 popBubble(bubble)
@@ -655,10 +662,8 @@ internal class PopLogicBoardComponent(
         }
     }
 
-    private var chainActivationId: String? = null
-
     private fun enqueueEffect(target: BubbleDefinition) {
-        if (target.type == BubbleType.OBSTACLE || states[target.id] == true || target.id in pendingPops) return
+        if (states[target.id] == true || target.id in pendingPops) return
         pendingPops.addLast(target.id)
     }
 
@@ -666,7 +671,7 @@ internal class PopLogicBoardComponent(
         // Only already-marked neighbors are triggered. Their own type effects execute
         // when their turn arrives; a marked Chain can relay to its own marked neighbors.
         surrounding(start)
-            .filter { it.id in chainMarked && states[it.id] != true && it.type != BubbleType.OBSTACLE }
+            .filter { it.id in chainMarked && states[it.id] != true }
             .sortedBy { if (it.type == BubbleType.ICE) 1 else 0 }
             .forEach { enqueueEffect(it) }
     }
