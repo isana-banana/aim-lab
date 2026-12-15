@@ -11,3 +11,8 @@ migrations_dir = "cloudflare/migrations"
 [vars]
 # Set EDITOR_ORIGIN to the deployed editor origin before production use.
 EDITOR_ORIGIN = "http://localhost:8788"
+
+[assets]
+directory = "./editor"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
