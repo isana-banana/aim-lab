@@ -150,7 +150,9 @@ internal class PopLogicBoardComponent(
     private val context: Context,
     private val level: PopLevel,
     private val viewportProvider: () -> com.isanabanana.aim.VirtualViewport,
-    private val onSolved: () -> Unit
+    private val onSolved: () -> Unit,
+    private val initialProgress: JSONObject? = null,
+    private val onProgressChanged: (JSONObject) -> Unit = {}
 ) : Component() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val states = level.bubbles.associate { it.id to false }.toMutableMap()
@@ -164,6 +166,47 @@ internal class PopLogicBoardComponent(
     private var popDelayAccumulator = 0f
     private val popDelaySeconds = 0.035f
     private var svg: SVG? = null
+
+    init {
+        initialProgress?.let { saved ->
+            val savedStates = saved.optJSONObject("states")
+            val savedFrozen = saved.optJSONObject("frozenLevels")
+            level.bubbles.forEach { bubble ->
+                if (savedStates?.has(bubble.id) == true) states[bubble.id] = savedStates.optBoolean(bubble.id)
+                if (savedFrozen?.has(bubble.id) == true) {
+                    frozenLevels[bubble.id] = savedFrozen.optInt(bubble.id, bubble.frozenLevel).coerceIn(0, 2)
+                }
+            }
+            moves = saved.optInt("moves", 0).coerceAtLeast(0)
+            solved = saved.optBoolean("solved", false)
+            val marked = saved.optJSONArray("chainMarked")
+            if (marked != null) for (i in 0 until marked.length()) chainMarked.add(marked.getString(i))
+            val queued = saved.optJSONArray("pendingPops")
+            if (queued != null) for (i in 0 until queued.length()) pendingPops.addLast(queued.getString(i))
+            popDelayAccumulator = saved.optDouble("popDelayAccumulator", 0.0).toFloat().coerceAtLeast(0f)
+        }
+    }
+
+    private fun persistProgress() {
+        val savedStates = JSONObject()
+        states.forEach { (id, value) -> savedStates.put(id, value) }
+        val savedFrozen = JSONObject()
+        frozenLevels.forEach { (id, value) -> savedFrozen.put(id, value) }
+        val marked = org.json.JSONArray()
+        chainMarked.forEach { marked.put(it) }
+        val queued = org.json.JSONArray()
+        pendingPops.forEach { queued.put(it) }
+        onProgressChanged(JSONObject()
+            .put("schemaVersion", 1)
+            .put("levelId", level.id)
+            .put("states", savedStates)
+            .put("frozenLevels", savedFrozen)
+            .put("chainMarked", marked)
+            .put("pendingPops", queued)
+            .put("popDelayAccumulator", popDelayAccumulator.toDouble())
+            .put("moves", moves)
+            .put("solved", solved))
+    }
     private val board = RectF()
     private var centerX = 180f
     private var centerY = 380f
@@ -177,6 +220,7 @@ internal class PopLogicBoardComponent(
     override fun update(deltaSeconds: Float) {
         if (pendingPops.isEmpty()) return
         popDelayAccumulator += deltaSeconds.coerceAtMost(0.1f)
+        var changed = false
         while (pendingPops.isNotEmpty() && popDelayAccumulator >= popDelaySeconds) {
             popDelayAccumulator -= popDelaySeconds
             val id = pendingPops.removeFirst()
@@ -186,10 +230,13 @@ internal class PopLogicBoardComponent(
                 else states[id] = true
             }
             chainMarked.remove(id)
+            changed = true
         }
+        if (changed) persistProgress()
         if (pendingPops.isEmpty()) {
             popDelayAccumulator = 0f
             checkSolved()
+            persistProgress()
         }
     }
 
@@ -428,6 +475,7 @@ internal class PopLogicBoardComponent(
             popDelayAccumulator = 0f
             moves = 0
             solved = false
+            persistProgress()
             return true
         }
         if (solved || pendingPops.isNotEmpty()) return true
@@ -467,6 +515,7 @@ internal class PopLogicBoardComponent(
             BubbleType.OBSTACLE -> Unit
         }
         if (pendingPops.isEmpty()) checkSolved()
+        persistProgress()
         return true
     }
 
