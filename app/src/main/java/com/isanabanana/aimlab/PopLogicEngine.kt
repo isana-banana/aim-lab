@@ -141,7 +141,11 @@ internal class PopLogicBoardComponent(
     private val onSolved: () -> Unit,
     private val initialProgress: JSONObject? = null,
     private val onProgressChanged: (JSONObject) -> Unit = {},
-    private val backgroundSvg: String? = null
+    private val backgroundSvg: String? = null,
+    private val onPreviousLevel: () -> Unit = {},
+    private val onNextLevel: () -> Unit = {},
+    private val levelNumber: Int = 1,
+    private val totalLevels: Int = 1
 ) : Component() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val states = level.bubbles.associate { it.id to false }.toMutableMap()
@@ -311,19 +315,27 @@ internal class PopLogicBoardComponent(
         paint.typeface = android.graphics.Typeface.DEFAULT
         paint.textSize = 13f
         paint.color = Color.rgb(150, 157, 181)
-        canvas.drawText(level.title, centerX, 68f, paint)
-
-        paint.textAlign = Paint.Align.LEFT
-        paint.color = Color.rgb(52, 62, 83)
-        paint.textSize = 15f
-        canvas.drawText("Moves: $moves", 18f, 104f, paint)
-        val resetLeft = viewport.worldWidth - 88f
-        paint.color = Color.rgb(52, 62, 83)
-        canvas.drawRoundRect(resetLeft, 78f, viewport.worldWidth - 14f, 112f, 15f, 15f, paint)
-        paint.color = Color.WHITE
+        canvas.drawText(level.title, centerX, 66f, paint)
         paint.textSize = 12f
+        paint.color = Color.rgb(100, 108, 130)
+        canvas.drawText("LEVEL $levelNumber / $totalLevels     MOVES: $moves", centerX, 86f, paint)
+
+        drawHeaderButton(canvas, 12f, 96f, 82f, 130f, "‹ PREV", levelNumber > 1)
+        drawHeaderButton(canvas, centerX - 37f, 96f, centerX + 37f, 130f, "RESET", true)
+        drawHeaderButton(canvas, viewport.worldWidth - 82f, 96f, viewport.worldWidth - 12f, 130f, "NEXT ›", levelNumber < totalLevels)
+    }
+
+    private fun drawHeaderButton(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, label: String, enabled: Boolean) {
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = if (enabled) Color.rgb(52, 62, 83) else 0x55343E53
+        canvas.drawRoundRect(left, top, right, bottom, 12f, 12f, paint)
+        paint.color = if (enabled) Color.WHITE else 0x99FFFFFF.toInt()
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText("RESET", resetLeft + 37f, 99f, paint)
+        paint.textSize = 11f
+        paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        canvas.drawText(label, (left + right) * 0.5f, top + 22f, paint)
+        paint.typeface = android.graphics.Typeface.DEFAULT
     }
 
     private fun bubblePosition(bubble: BubbleDefinition): Pair<Float, Float> =
@@ -355,29 +367,44 @@ internal class PopLogicBoardComponent(
             drawPressedWell(canvas, x, y, r)
         }
 
-        // Special-type glow is an airy overlay above the silicone, not a halo
-        // hidden behind it. Its low alpha keeps the dome and reflections visible.
-        if (!frozen && !pressed && (type == BubbleType.NEIGHBOR || type == BubbleType.CHAIN)) {
-            val glowColor = if (type == BubbleType.NEIGHBOR) Color.rgb(35, 145, 255)
-                else Color.rgb(155, 70, 245)
-            paint.shader = RadialGradient(
-                x, y - r * 0.18f, r * 0.95f,
-                intArrayOf((glowColor and 0x00FFFFFF) or 0x44000000,
-                    (glowColor and 0x00FFFFFF) or 0x1A000000, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
-            )
-            canvas.drawOval(x - r * 0.72f, y - r * 0.76f, x + r * 0.72f, y + r * 0.34f, paint)
-            paint.shader = null
+        // Red, translucent marking is layered over the bubble so its silicone
+        // surface remains visible underneath the reaction-target indicator.
+        if (marked) drawChainMarker(canvas, x, y, r)
+
+        // Special bubble types use translucent emoji instead of colored halos.
+        if (!frozen && !pressed) {
+            val symbol = when (type) {
+                BubbleType.NEIGHBOR -> "💣"
+                BubbleType.CHAIN -> "☢️"
+                else -> null
+            }
+            if (symbol != null) {
+                paint.shader = null
+                paint.style = Paint.Style.FILL
+                paint.textAlign = Paint.Align.CENTER
+                paint.textSize = r * 1.05f
+                paint.alpha = 205
+                paint.typeface = android.graphics.Typeface.DEFAULT
+                canvas.drawText(symbol, x, y + r * 0.38f, paint)
+                paint.alpha = 255
+            }
         }
     }
 
 
     private fun drawChainMarker(canvas: Canvas, x: Float, y: Float, r: Float) {
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(
+            x, y - r * 0.12f, r * 1.18f,
+            intArrayOf(0x35FF3030, 0x20FF3030, 0x08FF3030, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.58f, 0.86f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(x, y, r * 1.12f, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = maxOf(0.8f, r * 0.035f)
-        paint.color = 0x668F55E8
-        canvas.drawCircle(x, y, r + r * 0.24f, paint)
+        paint.color = 0x55FF4545
+        canvas.drawCircle(x, y, r + r * 0.16f, paint)
         paint.style = Paint.Style.FILL
     }
 
@@ -469,17 +496,26 @@ internal class PopLogicBoardComponent(
     override fun onTouch(event: GameTouchEvent): Boolean {
         updateLayout()
         if (event.action != GameTouchEvent.Action.DOWN) return true
-        val resetLeft = viewport.worldWidth - 88f
-        if (event.x in resetLeft..viewport.worldWidth && event.y in 78f..112f) {
-            states.keys.forEach { states[it] = false }
+        if (event.y in 96f..130f) {
+            if (event.x in 12f..82f) {
+                if (levelNumber > 1) onPreviousLevel()
+                return true
+            }
+            if (event.x in (centerX - 37f)..(centerX + 37f)) {
+                states.keys.forEach { states[it] = false }
             level.bubbles.forEach { frozenLevels[it.id] = it.frozenLevel }
             chainMarked.clear()
             pendingPops.clear()
             popDelayAccumulator = 0f
             moves = 0
             solved = false
-            persistProgress()
-            return true
+                persistProgress()
+                return true
+            }
+            if (event.x in (viewport.worldWidth - 82f)..(viewport.worldWidth - 12f)) {
+                if (levelNumber < totalLevels) onNextLevel()
+                return true
+            }
         }
         if (solved || pendingPops.isNotEmpty()) return true
         val bubble = level.bubbles.firstOrNull {
