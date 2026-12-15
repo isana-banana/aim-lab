@@ -178,11 +178,11 @@ $("exportJson").onclick=()=>{if(!state.level)return alert("Tidak ada level.");co
 $("applyJson").onclick=()=>{try{const data=JSON.parse($("jsonEditor").value);if(!data.id||!Array.isArray(data.bubbles))throw new Error("Format manual bubbles[] diperlukan.");state.level=data;$("levelTitle").value=data.name||data.id;setDirty();selectBubble(null);renderBoard();}catch(e){alert(e.message);}};
 $("save").onclick=async()=>{try{await saveLevel();alert("Level berhasil disimpan ke Cloudflare D1.");}catch(e){alert(e.message);}};
 $("board").addEventListener("click",e=>{if(e.target===$("boardImage")||e.target===$("bubbleLayer"))selectBubble(null);});
-$("apiUrl").value=localStorage.getItem("poplogic_api_url")||"";
+$("apiUrl").value=localStorage.getItem("poplogic_api_url")||location.origin;
 $("apiUrl").addEventListener("change",()=>localStorage.setItem("poplogic_api_url",$("apiUrl").value.trim()));
 $("apiToken").value=sessionStorage.getItem("poplogic_editor_token")||"";
 $("apiToken").addEventListener("change",()=>{state.token=$("apiToken").value.trim();sessionStorage.setItem("poplogic_editor_token",state.token);});
-state.token=$("apiToken").value.trim();setStatus("Belum terhubung");renderBoard();
+state.token=$("apiToken").value.trim();setStatus("Menghubungkan…");renderBoard();state.api=$("apiUrl").value.trim();loadList().then(()=>setStatus("Cloudflare terhubung",true)).catch(e=>{setStatus("Gagal terhubung");console.error(e);});
 </script>
 </body>
 </html>
