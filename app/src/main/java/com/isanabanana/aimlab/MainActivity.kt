@@ -21,7 +21,6 @@ class MainActivity : Game() {
 
     override fun onStart() {
         super.onStart()
-        syncRepository.sync()
         connectivityManager = getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -56,27 +55,32 @@ private class PopLogicScene(
     private val syncRepository by lazy { GameSyncRepository(host) }
 
     override fun onStart() {
-        // Refresh the cloud cache in the background. The game remains playable
-        // from bundled assets and SQLite when the device has no connection.
-        syncRepository.sync()
-
-        val firstLevel = PopLevelLoader.catalog(host).first()
-        val level = PopLevelLoader.load(host, "levels/${firstLevel.id}/level.json")
-        val savedProgress = syncRepository.cachedProgress(level.id)
-
-        add(GameObject("PopLogicBoard").apply {
-            addComponent(PopLogicBoardComponent(
-                host,
-                level,
-                { host.gameView.viewport },
-                {
-                    host.runOnUiThread {
-                        Toast.makeText(host, "Level selesai!", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                savedProgress,
-                { progress -> syncRepository.saveProgress(level.id, progress) }
-            ))
-        })
+        // D1 is the only source of level definitions. The first ten levels
+        // are cached locally, then the first ID (level_001) is opened.
+        syncRepository.loadFirstLevel { level, svg, error ->
+            host.runOnUiThread {
+                if (level == null || svg == null) {
+                    Toast.makeText(host, error ?: "Gagal memuat level dari database.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val savedProgress = syncRepository.cachedProgress(level.id)
+                add(GameObject("PopLogicBoard").apply {
+                    addComponent(PopLogicBoardComponent(
+                        host,
+                        level,
+                        { host.gameView.viewport },
+                        {
+                            syncRepository.sync()
+                            host.runOnUiThread {
+                                Toast.makeText(host, "Level selesai!", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        savedProgress,
+                        { progress -> syncRepository.saveProgress(level.id, progress) },
+                        svg
+                    ))
+                })
+            }
+        }
     }
 }
