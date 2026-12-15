@@ -152,9 +152,12 @@ export default {
           if (!body || typeof body !== "object" || !body.progress || typeof body.progress !== "object") {
             return response({ error: "Data progress tidak valid." }, 400, cors);
           }
-          if (JSON.stringify(body.progress).length > MAX_PROGRESS_SIZE) {
-            return response({ error: "Data progress maksimal 64 KB per level." }, 413, cors);
-          }
+          // Cloud stores a compact per-level summary only; board state stays on-device.
+          const summary = {
+            moves: Math.max(0, Math.floor(Number(body.progress.moves) || 0)),
+            elapsedMs: Math.max(0, Math.floor(Number(body.progress.elapsedMs) || 0)),
+            solved: body.progress.solved === true,
+          };
           const clientUpdatedAt = body.clientUpdatedAt || new Date().toISOString();
           if (!validTimestamp(clientUpdatedAt)) return response({ error: "clientUpdatedAt harus berupa tanggal ISO yang valid." }, 400, cors);
           const levelExists = await env.DB.prepare("SELECT id FROM levels WHERE id = ?").bind(levelId).first();
@@ -168,7 +171,7 @@ export default {
               client_updated_at = excluded.client_updated_at,
               updated_at = excluded.updated_at
             WHERE excluded.client_updated_at >= player_progress.client_updated_at`)
-            .bind(playerId, levelId, JSON.stringify(body.progress), clientUpdatedAt).run();
+            .bind(playerId, levelId, JSON.stringify(summary), clientUpdatedAt).run();
 
           const saved = await env.DB.prepare(
             "SELECT client_updated_at, updated_at FROM player_progress WHERE player_id = ? AND level_id = ?"
