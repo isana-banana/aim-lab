@@ -43,13 +43,32 @@ class GameSyncRepository(context: Context) {
     fun cachedProgress(levelId: String): JSONObject? = store.getProgress(levelId)
     fun cachedLevelIds(): List<String> = store.cachedLevelIds()
 
+    fun loadFirstLevel(onComplete: (PopLevel?, String?, String?) -> Unit) {
+        sync { _, syncMessage ->
+            executor.execute {
+                try {
+                    val id = store.cachedLevelIds().sorted().take(10).firstOrNull()
+                        ?: throw IllegalStateException("Belum ada level di D1 dan belum ada cache offline.")
+                    val json = store.getLevelJson(id)
+                        ?: throw IllegalStateException("Data $id belum tersedia di cache.")
+                    val svg = store.getLevelSvg(id).orEmpty()
+                    if (svg.isBlank()) throw IllegalStateException("SVG papan untuk $id belum tersedia.")
+                    val level = PopLevelLoader.load(JSONObject(json))
+                    onComplete(level, svg, null)
+                } catch (error: Exception) {
+                    onComplete(null, null, error.message ?: syncMessage)
+                }
+            }
+        }
+    }
+
     fun sync(onComplete: ((Boolean, String) -> Unit)? = null) {
         executor.execute {
             try {
                 val catalog = request("GET", "/api/levels")
                 val levels = catalog.optJSONArray("levels")
                 if (levels != null) {
-                    for (i in 0 until levels.length()) {
+                    for (i in 0 until minOf(levels.length(), 10)) {
                         val item = levels.getJSONObject(i)
                         val id = item.getString("id")
                         val updatedAt = item.optString("updated_at", "")
