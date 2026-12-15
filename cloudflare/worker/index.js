@@ -61,7 +61,8 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const url = new URL(request.url);
     const parts = url.pathname.split("/").filter(Boolean);
-    if (parts[0] !== "api" || parts[1] !== "levels") return response({ error: "Not found" }, 404, cors);
+    if (parts[0] !== "api") return env.ASSETS.fetch(request);
+    if (parts[1] !== "levels") return response({ error: "Not found" }, 404, cors);
 
     try {
       if (request.method === "GET" && parts.length === 2) {
