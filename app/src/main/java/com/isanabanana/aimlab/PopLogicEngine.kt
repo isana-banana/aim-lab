@@ -54,6 +54,10 @@ internal object PopLevelLoader {
 
     fun load(context: Context, assetPath: String): PopLevel {
         val root = JSONObject(context.assets.open(assetPath).bufferedReader().use { it.readText() })
+        return load(root)
+    }
+
+    fun load(root: JSONObject): PopLevel {
         val board = root.getJSONObject("board")
         val layout = board.getJSONObject("layout")
         val bubbles = when (layout.optString("type", "manual")) {
@@ -152,7 +156,8 @@ internal class PopLogicBoardComponent(
     private val viewportProvider: () -> com.isanabanana.aim.VirtualViewport,
     private val onSolved: () -> Unit,
     private val initialProgress: JSONObject? = null,
-    private val onProgressChanged: (JSONObject) -> Unit = {}
+    private val onProgressChanged: (JSONObject) -> Unit = {},
+    private val backgroundSvg: String? = null
 ) : Component() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val states = level.bubbles.associate { it.id to false }.toMutableMap()
@@ -218,7 +223,10 @@ internal class PopLogicBoardComponent(
     private val viewport get() = viewportProvider()
 
     override fun onAttach() {
-        svg = runCatching { SVG.getFromAsset(context.assets, level.background) }.getOrNull()
+        svg = runCatching {
+            if (!backgroundSvg.isNullOrBlank()) SVG.getFromString(backgroundSvg)
+            else SVG.getFromAsset(context.assets, level.background)
+        }.getOrNull()
     }
 
     override fun update(deltaSeconds: Float) {
