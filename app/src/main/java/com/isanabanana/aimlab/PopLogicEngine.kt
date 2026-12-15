@@ -15,7 +15,7 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.min
 
-internal enum class BubbleType { NORMAL, NEIGHBOR, CHAIN, OBSTACLE }
+internal enum class BubbleType { NORMAL, BOMB, CHAIN, ICE, MAGNET, OBSTACLE }
 
 internal data class BubbleDefinition(
     val id: String,
@@ -126,8 +126,10 @@ internal object PopLevelLoader {
     }
 
     private fun parseType(value: String): BubbleType = when (value.lowercase()) {
-        "neighbor" -> BubbleType.NEIGHBOR
+        "neighbor", "bomb" -> BubbleType.BOMB
         "chain" -> BubbleType.CHAIN
+        "ice" -> BubbleType.ICE
+        "magnet" -> BubbleType.MAGNET
         "obstacle" -> BubbleType.OBSTACLE
         else -> BubbleType.NORMAL
     }
@@ -153,6 +155,8 @@ internal class PopLogicBoardComponent(
     private val frozenLevels = level.bubbles.associate { it.id to it.frozenLevel }.toMutableMap()
     // Marked bubbles are targets waiting for a later neighboring pop.
     private val chainMarked = mutableSetOf<String>()
+    // Mutable positions let Magnet pull bubbles while their IDs retain all marks/frozen state.
+    private val positions = level.bubbles.associate { it.id to Pair(it.x, it.y) }.toMutableMap()
     private var moves = 0
     private var elapsedMs = 0L
     private var snapshotTimer = 0f
@@ -170,6 +174,12 @@ internal class PopLogicBoardComponent(
     private val radiationIcon: SVG? by lazy {
         runCatching { SVG.getFromString(RADIATION_ICON_SVG) }.getOrNull()
     }
+    private val iceIcon: SVG? by lazy {
+        runCatching { SVG.getFromString(ICE_ICON_SVG) }.getOrNull()
+    }
+    private val magnetIcon: SVG? by lazy {
+        runCatching { SVG.getFromString(MAGNET_ICON_SVG) }.getOrNull()
+    }
     private val splashMarker: SVG? by lazy {
         runCatching { SVG.getFromString(SPLASH_MARKER_SVG) }.getOrNull()
     }
@@ -182,6 +192,11 @@ internal class PopLogicBoardComponent(
                 if (savedStates?.has(bubble.id) == true) states[bubble.id] = savedStates.optBoolean(bubble.id)
                 if (savedFrozen?.has(bubble.id) == true) {
                     frozenLevels[bubble.id] = savedFrozen.optInt(bubble.id, bubble.frozenLevel).coerceIn(0, 2)
+                }
+                val savedPositions = saved.optJSONObject("positions")
+                if (savedPositions?.has(bubble.id) == true) {
+                    val point = savedPositions.optJSONObject(bubble.id)
+                    if (point != null) positions[bubble.id] = Pair(point.optDouble("x", bubble.x).toFloat(), point.optDouble("y", bubble.y).toFloat())
                 }
             }
             moves = saved.optInt("moves", 0).coerceAtLeast(0)
@@ -204,6 +219,8 @@ internal class PopLogicBoardComponent(
         chainMarked.forEach { marked.put(it) }
         val queued = org.json.JSONArray()
         pendingPops.forEach { queued.put(it) }
+        val savedPositions = JSONObject()
+        positions.forEach { (id, point) -> savedPositions.put(id, JSONObject().put("x", point.first).put("y", point.second)) }
         onProgressChanged(JSONObject()
             .put("schemaVersion", 1)
             .put("levelId", level.id)
@@ -211,6 +228,7 @@ internal class PopLogicBoardComponent(
             .put("frozenLevels", savedFrozen)
             .put("chainMarked", marked)
             .put("pendingPops", queued)
+            .put("positions", savedPositions)
             .put("popDelayAccumulator", popDelayAccumulator.toDouble())
             .put("moves", moves)
             .put("elapsedMs", elapsedMs)
@@ -241,13 +259,13 @@ internal class PopLogicBoardComponent(
         var changed = false
         while (pendingPops.isNotEmpty() && popDelayAccumulator >= popDelaySeconds) {
             popDelayAccumulator -= popDelaySeconds
-            val id = pendingPops.removeFirst()
+            // Ice is deliberately deferred until all other queued effects have resolved.
+            val id = pendingPops.firstOrNull { queuedId ->
+                level.bubbles.firstOrNull { it.id == queuedId }?.type != BubbleType.ICE
+            } ?: pendingPops.peekFirst()
+            pendingPops.remove(id)
             val target = level.bubbles.firstOrNull { it.id == id }
-            if (target != null) {
-                if ((frozenLevels[id] ?: target.frozenLevel) > 0) damageFrozen(target)
-                else states[id] = true
-            }
-            chainMarked.remove(id)
+            if (target != null) activateBubble(target)
             changed = true
         }
         if (changed) { persistProgress(); snapshotTimer = 0f }
@@ -350,8 +368,10 @@ internal class PopLogicBoardComponent(
         paint.typeface = android.graphics.Typeface.DEFAULT
     }
 
-    private fun bubblePosition(bubble: BubbleDefinition): Pair<Float, Float> =
-        Pair(board.centerX() + bubble.x * board.width(), board.centerY() + bubble.y * board.height())
+    private fun bubblePosition(bubble: BubbleDefinition): Pair<Float, Float> {
+        val point = positions[bubble.id] ?: Pair(bubble.x, bubble.y)
+        return Pair(board.centerX() + point.first * board.width(), board.centerY() + point.second * board.height())
+    }
 
     private fun bubblePositionForSize(bubble: BubbleDefinition, size: Float): Pair<Float, Float> =
         Pair(size * 0.5f + bubble.x * size, size * 0.5f + bubble.y * size)
@@ -381,8 +401,10 @@ internal class PopLogicBoardComponent(
         // Neighbor and chain bubbles use translucent vector artwork, not font glyphs.
         if (!frozen && !pressed) {
             val icon = when (type) {
-                BubbleType.NEIGHBOR -> bombIcon
+                BubbleType.BOMB -> bombIcon
                 BubbleType.CHAIN -> radiationIcon
+                BubbleType.ICE -> iceIcon
+                BubbleType.MAGNET -> magnetIcon
                 else -> null
             }
             if (icon != null) drawTransparentSvg(canvas, icon, x, y, r * 1.18f, 188)
@@ -529,31 +551,7 @@ internal class PopLogicBoardComponent(
         if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) return true
         val wasChainMarked = bubble.id in chainMarked
         moves++
-        when (bubble.type) {
-            BubbleType.NORMAL -> {
-                popBubble(bubble)
-                markAround(bubble, includeDiagonals = false, includeCardinals = true)
-            }
-            BubbleType.NEIGHBOR -> {
-                popBubble(bubble)
-                val around = surrounding(bubble)
-                around.filter { isCardinal(bubble, it) }.forEach { target ->
-                    if ((frozenLevels[target.id] ?: target.frozenLevel) > 0) damageFrozen(target)
-                    else if (states[target.id] != true) pendingPops.addLast(target.id)
-                }
-                around.filter { !isCardinal(bubble, it) && states[it.id] != true &&
-                    (frozenLevels[it.id] ?: it.frozenLevel) == 0
-                }.forEach { chainMarked.add(it.id) }
-            }
-            BubbleType.CHAIN -> {
-                // First press: pop only this bubble and mark its neighbors.
-                // A chain-marked CHAIN bubble can relay an already-started wave.
-                popBubble(bubble)
-                markAround(bubble, includeDiagonals = true, includeCardinals = true)
-                if (wasChainMarked) queueChainWave(bubble)
-            }
-            BubbleType.OBSTACLE -> Unit
-        }
+        activateBubble(bubble, wasChainMarked)
         if (pendingPops.isEmpty()) checkSolved()
         persistProgress()
         return true
@@ -616,24 +614,80 @@ internal class PopLogicBoardComponent(
         return abs(tx - sx) < 2f || abs(ty - sy) < 2f
     }
 
-    private fun queueChainWave(start: BubbleDefinition) {
-        // Marked targets are affected one at a time. Frozen stones are included:
-        // each reaction damages one layer, but the stone still blocks propagation.
-        val frontier = java.util.ArrayDeque<BubbleDefinition>()
-        val visited = mutableSetOf(start.id)
-        frontier.addLast(start)
-        while (frontier.isNotEmpty()) {
-            val current = frontier.removeFirst()
-            surrounding(current).forEach { target ->
-                if (target.id in visited || target.id !in chainMarked || states[target.id] == true) {
-                    return@forEach
-                }
-                visited.add(target.id)
-                pendingPops.addLast(target.id)
-                if ((frozenLevels[target.id] ?: target.frozenLevel) == 0) {
-                    frontier.addLast(target)
-                }
+    private fun activateBubble(bubble: BubbleDefinition, wasMarked: Boolean = bubble.id in chainMarked) {
+        if (states[bubble.id] == true || bubble.type == BubbleType.OBSTACLE) return
+        if ((frozenLevels[bubble.id] ?: bubble.frozenLevel) > 0) {
+            damageFrozen(bubble)
+            chainMarked.remove(bubble.id)
+            return
+        }
+        chainMarked.remove(bubble.id)
+        when (bubble.type) {
+            BubbleType.NORMAL -> {
+                popBubble(bubble)
+                markAround(bubble, includeDiagonals = false, includeCardinals = true)
             }
+            BubbleType.BOMB -> {
+                popBubble(bubble)
+                val around = surrounding(bubble)
+                // Bomb activates the four cardinal neighbors; diagonals become marked targets.
+                around.filter { isCardinal(bubble, it) && it.type != BubbleType.OBSTACLE && states[it.id] != true }
+                    .forEach { enqueueEffect(it) }
+                around.filter { !isCardinal(bubble, it) && it.type != BubbleType.OBSTACLE && states[it.id] != true }
+                    .forEach { chainMarked.add(it.id) }
+            }
+            BubbleType.CHAIN -> {
+                popBubble(bubble)
+                // Chain is a trigger only: it never creates new marks.
+                if (wasMarked || bubble.id == chainActivationId) queueChainWave(bubble)
+            }
+            BubbleType.ICE -> {
+                popBubble(bubble)
+                // Freeze all eight surrounding bubbles; stones are immune.
+                surrounding(bubble).filter { it.type != BubbleType.OBSTACLE && states[it.id] != true }
+                    .forEach { target -> frozenLevels[target.id] = maxOf(frozenLevels[target.id] ?: target.frozenLevel, 1) }
+            }
+            BubbleType.MAGNET -> {
+                popBubble(bubble)
+                pullNearestBubbles(bubble)
+            }
+            BubbleType.OBSTACLE -> Unit
+        }
+    }
+
+    private var chainActivationId: String? = null
+
+    private fun enqueueEffect(target: BubbleDefinition) {
+        if (target.type == BubbleType.OBSTACLE || states[target.id] == true || target.id in pendingPops) return
+        pendingPops.addLast(target.id)
+    }
+
+    private fun queueChainWave(start: BubbleDefinition) {
+        // Only already-marked neighbors are triggered. Their own type effects execute
+        // when their turn arrives; a marked Chain can relay to its own marked neighbors.
+        surrounding(start)
+            .filter { it.id in chainMarked && states[it.id] != true && it.type != BubbleType.OBSTACLE }
+            .sortedBy { if (it.type == BubbleType.ICE) 1 else 0 }
+            .forEach { enqueueEffect(it) }
+    }
+
+    private fun pullNearestBubbles(source: BubbleDefinition) {
+        val sourcePoint = positions[source.id] ?: Pair(source.x, source.y)
+        val nearest = level.bubbles.filter {
+            it.id != source.id && it.type != BubbleType.OBSTACLE && states[it.id] != true
+        }.sortedBy { candidate ->
+            val p = positions[candidate.id] ?: Pair(candidate.x, candidate.y)
+            val dx = p.first - sourcePoint.first
+            val dy = p.second - sourcePoint.second
+            dx * dx + dy * dy
+        }.take(4)
+        // Move the bubbles 45% toward the magnet. Their IDs retain frozen/marked states.
+        nearest.forEach { target ->
+            val p = positions[target.id] ?: Pair(target.x, target.y)
+            positions[target.id] = Pair(
+                p.first + (sourcePoint.first - p.first) * 0.45f,
+                p.second + (sourcePoint.second - p.second) * 0.45f
+            )
         }
     }
     private companion object {
@@ -657,6 +711,21 @@ internal class PopLogicBoardComponent(
                 <path d="M64 58 L88 69 Q96 54 88 39 L63 46 Q67 52 64 58Z"/>
               </g>
               <circle cx="50" cy="50" r="39" fill="none" stroke="#493B20" stroke-opacity="0.5" stroke-width="3"/>
+            </svg>
+        """
+        const val ICE_ICON_SVG = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+              <g fill="none" stroke="#B9F1FF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M50 8 V92 M13.6 29 L86.4 71 M13.6 71 L86.4 29"/>
+                <path d="M50 8 L40 19 M50 8 L60 19 M50 92 L40 81 M50 92 L60 81 M13.6 29 L28 29 M13.6 29 L20 42 M86.4 71 L72 71 M86.4 71 L80 58 M13.6 71 L28 71 M13.6 71 L20 58 M86.4 29 L72 29 M86.4 29 L80 42"/>
+              </g>
+            </svg>
+        """
+        const val MAGNET_ICON_SVG = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+              <path d="M20 18 V55 A30 30 0 0 0 80 55 V18 H61 V55 A11 11 0 0 1 39 55 V18Z" fill="#E64B61" stroke="#592C48" stroke-width="5" stroke-linejoin="round"/>
+              <path d="M20 18 H39 V39 H20Z M61 18 H80 V39 H61Z" fill="#DCEBFA" stroke="#592C48" stroke-width="4"/>
+              <path d="M10 12 Q2 4 11 2 M90 12 Q98 4 89 2" fill="none" stroke="#F4C94E" stroke-width="5" stroke-linecap="round"/>
             </svg>
         """
         const val SPLASH_MARKER_SVG = """
