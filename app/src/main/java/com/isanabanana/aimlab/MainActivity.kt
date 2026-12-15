@@ -17,15 +17,37 @@ class MainActivity : Game() {
 private class PopLogicScene(
     private val host: MainActivity
 ) : GameScene() {
+    private val syncRepository by lazy { GameSyncRepository(host) }
+
     override fun onStart() {
+        // Refresh the cloud cache in the background. The game remains playable
+        // from bundled assets and SQLite when the device has no connection.
+        syncRepository.sync()
+
         val firstLevel = PopLevelLoader.catalog(host).first()
         val level = PopLevelLoader.load(host, "levels/${firstLevel.id}/level.json")
+        val savedProgress = syncRepository.cachedProgress(level.id)
+
         add(GameObject("PopLogicBoard").apply {
-            addComponent(PopLogicBoardComponent(host, level, { host.gameView.viewport }) {
-                host.runOnUiThread {
-                    Toast.makeText(host, "Level selesai!", Toast.LENGTH_SHORT).show()
-                }
-            })
+            addComponent(PopLogicBoardComponent(
+                host,
+                level,
+                { host.gameView.viewport },
+                {
+                    syncRepository.saveProgress(
+                        level.id,
+                        org.json.JSONObject()
+                            .put("schemaVersion", 1)
+                            .put("levelId", level.id)
+                            .put("solved", true)
+                    )
+                    host.runOnUiThread {
+                        Toast.makeText(host, "Level selesai!", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                savedProgress,
+                { progress -> syncRepository.saveProgress(level.id, progress) }
+            ))
         })
     }
 }
