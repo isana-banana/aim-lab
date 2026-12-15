@@ -53,18 +53,38 @@ private class PopLogicScene(
     private val host: MainActivity
 ) : GameScene() {
     private val syncRepository by lazy { GameSyncRepository(host) }
+    private var levelIds: List<String> = emptyList()
+    private var currentIndex = 0
+    private var boardObject: GameObject? = null
 
     override fun onStart() {
-        // D1 is the only source of level definitions. The first ten levels
-        // are cached locally, then the first ID (level_001) is opened.
-        syncRepository.loadFirstLevel { level, svg, error ->
+        syncRepository.sync { _, message ->
+            val ids = syncRepository.cachedLevelIds().sorted().take(10)
+            host.runOnUiThread {
+                levelIds = ids
+                if (levelIds.isEmpty()) {
+                    Toast.makeText(host, "Tidak ada level tersedia. $message", Toast.LENGTH_LONG).show()
+                } else {
+                    currentIndex = 0
+                    showLevel(currentIndex)
+                }
+            }
+        }
+    }
+
+    private fun showLevel(index: Int) {
+        if (index !in levelIds.indices) return
+        currentIndex = index
+        val requestedId = levelIds[index]
+        syncRepository.loadLevel(requestedId) { level, svg, error ->
             host.runOnUiThread {
                 if (level == null || svg == null) {
-                    Toast.makeText(host, error ?: "Gagal memuat level dari database.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(host, error ?: "Gagal memuat level.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
+                boardObject?.let { remove(it) }
                 val savedProgress = syncRepository.cachedProgress(level.id)
-                add(GameObject("PopLogicBoard").apply {
+                val board = GameObject("PopLogicBoard").apply {
                     addComponent(PopLogicBoardComponent(
                         host,
                         level,
@@ -77,9 +97,15 @@ private class PopLogicScene(
                         },
                         savedProgress,
                         { progress -> syncRepository.saveProgress(level.id, progress) },
-                        svg
+                        svg,
+                        onPreviousLevel = { if (currentIndex > 0) showLevel(currentIndex - 1) },
+                        onNextLevel = { if (currentIndex < levelIds.lastIndex) showLevel(currentIndex + 1) },
+                        levelNumber = index + 1,
+                        totalLevels = levelIds.size
                     ))
-                })
+                }
+                boardObject = board
+                add(board)
             }
         }
     }
