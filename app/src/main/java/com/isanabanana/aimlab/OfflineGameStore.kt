@@ -54,6 +54,11 @@ class OfflineGameStore(context: Context) :
         "SELECT svg_text FROM cached_levels WHERE id = ?", arrayOf(id)
     ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
+    fun isLevelCurrent(id: String, serverUpdatedAt: String): Boolean =
+        readableDatabase.rawQuery(
+            "SELECT server_updated_at FROM cached_levels WHERE id = ?", arrayOf(id)
+        ).use { cursor -> cursor.moveToFirst() && cursor.getString(0) == serverUpdatedAt }
+
     fun cachedLevelIds(): List<String> = readableDatabase.rawQuery(
         "SELECT id FROM cached_levels ORDER BY id", null
     ).use { cursor ->
