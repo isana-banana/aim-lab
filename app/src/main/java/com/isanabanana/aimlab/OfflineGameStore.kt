@@ -11,7 +11,7 @@ import org.json.JSONObject
  * Progress is written locally first; sync can be retried whenever connectivity returns.
  */
 class OfflineGameStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "pop_it_logic_offline.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "pop_it_logic_offline.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -28,12 +28,40 @@ class OfflineGameStore(context: Context) :
                 level_id TEXT PRIMARY KEY NOT NULL,
                 progress_json TEXT NOT NULL,
                 client_updated_at TEXT NOT NULL,
+                dirty INTEGER NOT NULL DEFAULT 0
+            )
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE progress_summaries (
+                level_id TEXT PRIMARY KEY NOT NULL,
+                progress_json TEXT NOT NULL,
+                client_updated_at TEXT NOT NULL,
                 dirty INTEGER NOT NULL DEFAULT 1
             )
         """.trimIndent())
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS progress_summaries (
+                    level_id TEXT PRIMARY KEY NOT NULL,
+                    progress_json TEXT NOT NULL,
+                    client_updated_at TEXT NOT NULL,
+                    dirty INTEGER NOT NULL DEFAULT 1
+                )
+            """.trimIndent())
+            db.execSQL("""
+                INSERT OR REPLACE INTO progress_summaries(level_id, progress_json, client_updated_at, dirty)
+                SELECT level_id,
+                    json_object('moves', json_extract(progress_json, '$.moves'),
+                                'elapsedMs', json_extract(progress_json, '$.elapsedMs'),
+                                'solved', json_extract(progress_json, '$.solved')),
+                    client_updated_at, 1
+                FROM player_progress
+            """.trimIndent())
+        }
+    }
 
     fun cacheLevel(id: String, title: String, levelJson: String, svg: String, updatedAt: String) {
         val values = ContentValues().apply {
@@ -65,55 +93,58 @@ class OfflineGameStore(context: Context) :
         buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
 
+    /** Full resumable snapshot stays local; only the most recently played level is retained. */
     fun saveProgress(levelId: String, progress: JSONObject, timestamp: String = java.time.Instant.now().toString()) {
-        val values = ContentValues().apply {
-            put("level_id", levelId)
-            put("progress_json", progress.toString())
-            put("client_updated_at", timestamp)
-            put("dirty", 1)
-        }
-        writableDatabase.insertWithOnConflict("player_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val snapshot = ContentValues().apply {
+                put("level_id", levelId); put("progress_json", progress.toString())
+                put("client_updated_at", timestamp); put("dirty", 0)
+            }
+            db.delete("player_progress", "level_id != ?", arrayOf(levelId))
+            db.insertWithOnConflict("player_progress", null, snapshot, SQLiteDatabase.CONFLICT_REPLACE)
+            val summary = JSONObject()
+                .put("moves", progress.optInt("moves", 0))
+                .put("elapsedMs", progress.optLong("elapsedMs", 0L))
+                .put("solved", progress.optBoolean("solved", false))
+            val summaryValues = ContentValues().apply {
+                put("level_id", levelId); put("progress_json", summary.toString())
+                put("client_updated_at", timestamp); put("dirty", 1)
+            }
+            db.insertWithOnConflict("progress_summaries", null, summaryValues, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     fun getProgress(levelId: String): JSONObject? = readableDatabase.rawQuery(
         "SELECT progress_json FROM player_progress WHERE level_id = ?", arrayOf(levelId)
-    ).use { cursor ->
-        if (cursor.moveToFirst()) JSONObject(cursor.getString(0)) else null
-    }
+    ).use { cursor -> if (cursor.moveToFirst()) JSONObject(cursor.getString(0)) else null }
 
     fun dirtyProgress(): List<Triple<String, String, String>> =
         readableDatabase.rawQuery(
-            "SELECT level_id, progress_json, client_updated_at FROM player_progress WHERE dirty = 1 ORDER BY client_updated_at",
+            "SELECT level_id, progress_json, client_updated_at FROM progress_summaries WHERE dirty = 1 ORDER BY client_updated_at",
             null
         ).use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) {
-                    add(Triple(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
-                }
-            }
+            buildList { while (cursor.moveToNext()) add(Triple(cursor.getString(0), cursor.getString(1), cursor.getString(2))) }
         }
 
+    /** Remote summaries never overwrite the local resumable snapshot. */
     fun applyRemoteProgress(levelId: String, progressJson: String, timestamp: String) {
         val existing = readableDatabase.rawQuery(
-            "SELECT dirty, client_updated_at FROM player_progress WHERE level_id = ?",
-            arrayOf(levelId)
-        ).use { cursor ->
-            if (cursor.moveToFirst()) Pair(cursor.getInt(0) != 0, cursor.getString(1)) else null
-        }
-        if (existing?.first == true) return
-        if (existing != null && existing.second >= timestamp) return
+            "SELECT dirty, client_updated_at FROM progress_summaries WHERE level_id = ?", arrayOf(levelId)
+        ).use { cursor -> if (cursor.moveToFirst()) Pair(cursor.getInt(0) != 0, cursor.getString(1)) else null }
+        if (existing?.first == true || (existing != null && existing.second >= timestamp)) return
         val values = ContentValues().apply {
-            put("level_id", levelId)
-            put("progress_json", progressJson)
-            put("client_updated_at", timestamp)
-            put("dirty", 0)
+            put("level_id", levelId); put("progress_json", progressJson)
+            put("client_updated_at", timestamp); put("dirty", 0)
         }
-        writableDatabase.insertWithOnConflict("player_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        writableDatabase.insertWithOnConflict("progress_summaries", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun markProgressSynced(levelId: String, timestamp: String) {
         writableDatabase.execSQL(
-            "UPDATE player_progress SET dirty = 0 WHERE level_id = ? AND client_updated_at = ?",
+            "UPDATE progress_summaries SET dirty = 0 WHERE level_id = ? AND client_updated_at = ?",
             arrayOf(levelId, timestamp)
         )
     }
