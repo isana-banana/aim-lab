@@ -637,9 +637,9 @@ internal class PopLogicBoardComponent(
                 popBubble(bubble)
                 val around = surrounding(bubble)
                 // Bomb activates the four cardinal neighbors; diagonals become marked targets.
-                around.filter { isCardinal(bubble, it) && it.type != BubbleType.OBSTACLE && states[it.id] != true }
+                around.filter { isCardinal(bubble, it) && states[it.id] != true }
                     .forEach { enqueueEffect(it) }
-                around.filter { !isCardinal(bubble, it) && it.type != BubbleType.OBSTACLE && states[it.id] != true }
+                around.filter { !isCardinal(bubble, it) && states[it.id] != true }
                     .forEach { chainMarked.add(it.id) }
             }
             BubbleType.CHAIN -> {
