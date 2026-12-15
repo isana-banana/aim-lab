@@ -20,7 +20,7 @@ textarea{resize:vertical;min-height:110px;font:12px/1.5 ui-monospace,SFMono-Regu
 #board{position:relative;width:min(100%, min(72vh,720px));aspect-ratio:1/1;background:#dce8f7;border-radius:16px;overflow:hidden;touch-action:none;box-shadow:0 8px 26px #28344b18}
 #bubbleLayer{position:absolute;inset:0;pointer-events:none}#boardImage{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
 .bubble{pointer-events:auto;position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #7caed8;background:radial-gradient(circle at 34% 25%,#fff 0,#d5e9fa 48%,#a9cdeb 100%);box-shadow:0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9;cursor:grab;display:grid;place-items:center;touch-action:none;user-select:none}
-.bubble:active{cursor:grabbing}.bubble.neighbor{box-shadow:0 0 0 3px #3591ff55,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.chain{box-shadow:0 0 0 3px #9b55e855,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.obstacle{background:linear-gradient(145deg,#b9bdc8,#555d70);border-color:#454c5e}
+.bubble:active{cursor:grabbing}.bubble.bomb,.bubble.neighbor{box-shadow:0 0 0 3px #3591ff55,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.ice{box-shadow:0 0 0 3px #7ce8ff88,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.magnet{box-shadow:0 0 0 3px #e64b6188,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.chain{box-shadow:0 0 0 3px #9b55e855,0 3px 4px #28344b30,inset 0 1px 2px #ffffffd9}.bubble.obstacle{background:linear-gradient(145deg,#b9bdc8,#555d70);border-color:#454c5e}
 .bubble.selected{outline:2px solid var(--accent);outline-offset:4px}.bubble span{font-size:10px;font-weight:700;color:#35445b;pointer-events:none}
 .status{font-size:12px;color:var(--muted);min-height:18px}.hint{font-size:12px;color:var(--muted);margin-top:8px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hidden{display:none!important}
@@ -58,7 +58,7 @@ footer{max-width:1500px;margin:0 auto;padding:0 16px 18px;color:var(--muted);fon
 <h2>Properti gelembung</h2>
 <div class="status" id="selectionInfo">Belum ada gelembung dipilih.</div>
 <div class="field"><label>ID</label><input id="bubbleId" type="text" disabled></div>
-<div class="field"><label>Jenis</label><select id="bubbleType"><option value="normal">Normal</option><option value="neighbor">Neighbor (glow biru)</option><option value="chain">Chain (glow ungu)</option><option value="obstacle">Batu / obstacle</option></select></div>
+<div class="field"><label>Jenis</label><select id="bubbleType"><option value="normal">Normal</option><option value="bomb">Bomb (ledakan 4 arah)</option><option value="chain">Chain Reaction (pemicu tanda)</option><option value="ice">Ice (bekukan 8 sekitar)</option><option value="magnet">Magnet (tarik 4 terdekat)</option><option value="obstacle">Batu / obstacle</option></select></div>
 <div class="field"><label>Ukuran gelembung</label><input id="bubbleRadius" type="range" min="0.018" max="0.12" step="0.002" value="0.055"><div class="status" id="radiusValue">Radius 5.5% papan</div></div>
 <div class="two"><div class="field"><label>Posisi X</label><input id="bubbleX" type="number" min="-0.5" max="0.5" step="0.01"></div><div class="field"><label>Posisi Y</label><input id="bubbleY" type="number" min="-0.5" max="0.5" step="0.01"></div></div>
 <div class="field"><label>Lapisan batu (0–2)</label><input id="frozenLevel" type="number" min="0" max="2" step="1" value="0"></div>
@@ -103,7 +103,7 @@ function renderBoard(){
     const diameter=(Number(b.radius)||.055)*200;
     el.style.left=((Number(b.x)+.5)*100)+"%";el.style.top=((Number(b.y)+.5)*100)+"%";
     el.style.width=diameter+"%";el.style.aspectRatio="1";
-    const label=document.createElement("span");label.textContent=b.type==="normal"?"":b.type==="neighbor"?"N":b.type==="chain"?"C":"◆";el.append(label);
+    const label=document.createElement("span");label.textContent=b.type==="normal"?"":(b.type==="neighbor"||b.type==="bomb")?"B":b.type==="chain"?"C":b.type==="ice"?"I":b.type==="magnet"?"M":"◆";el.append(label);
     el.addEventListener("pointerdown",ev=>startDrag(ev,b,el));el.addEventListener("click",ev=>{ev.stopPropagation();selectBubble(b.id);});
     layer.append(el);
   });
@@ -112,7 +112,7 @@ function selectBubble(id,redraw=true){
   state.selected=id;const b=state.level?.bubbles.find(x=>x.id===id);
   $("deleteBubble").disabled=!b;
   if(!b){$("selectionInfo").textContent="Belum ada gelembung dipilih.";if(redraw)renderBoard();return;}
-  $("selectionInfo").textContent="Dipilih: "+b.id;$("bubbleId").value=b.id;$("bubbleType").value=b.type||"normal";
+  $("selectionInfo").textContent="Dipilih: "+b.id;$("bubbleId").value=b.id;$("bubbleType").value=(b.type==="neighbor"?"bomb":(b.type||"normal"));
   $("bubbleRadius").value=b.radius||.055;$("radiusValue").textContent="Radius "+((b.radius||.055)*100).toFixed(1)+"% papan";
   $("bubbleX").value=Number(b.x).toFixed(3);$("bubbleY").value=Number(b.y).toFixed(3);$("frozenLevel").value=b.frozenLevel||0;if(redraw)renderBoard();else document.querySelectorAll(".bubble").forEach(el=>el.classList.toggle("selected",el.dataset.bubbleId===id));
 }
