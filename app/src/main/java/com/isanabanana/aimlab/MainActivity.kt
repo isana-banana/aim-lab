@@ -1,6 +1,10 @@
 package com.isanabanana.aimlab
 
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.widget.Toast
 import com.isanabanana.aim.Game
 import com.isanabanana.aim.GameObject
@@ -10,6 +14,38 @@ class MainActivity : Game() {
     override val gameWidth = 360f
     override val gameHeight = 640f
     override val gameBackground = Color.rgb(247, 241, 250)
+
+    private val syncRepository by lazy { GameSyncRepository(this) }
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    override fun onStart() {
+        super.onStart()
+        syncRepository.sync()
+        connectivityManager = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                syncRepository.sync()
+            }
+        }
+        networkCallback = callback
+        runCatching {
+            connectivityManager?.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                callback
+            )
+        }
+    }
+
+    override fun onStop() {
+        networkCallback?.let { callback ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
+        super.onStop()
+    }
 
     override fun createScene(): GameScene = PopLogicScene(this)
 }
