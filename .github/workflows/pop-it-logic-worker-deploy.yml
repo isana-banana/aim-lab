@@ -1,0 +1,30 @@
+name: Deploy Pop It Logic Worker
+
+on:
+  push:
+    branches:
+      - game/pop-it-logic
+    paths:
+      - "cloudflare/worker/**"
+      - "cloudflare/wrangler.toml"
+      - "editor/**"
+      - ".github/workflows/pop-it-logic-worker-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy Worker and editor assets
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: deploy --config wrangler.toml
